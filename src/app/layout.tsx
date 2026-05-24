@@ -1,33 +1,65 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Providers } from "@/providers/providers";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"]
+// 1. Instantiating Next.js Fonts mapped directly to your Tailwind v4 Theme custom property hooks
+const sansFontConfiguration = Geist({
+  variable: "--font-sans", // Ties perfectly to your --font-sans rule in globals.css
+  subsets: ["latin"],
+  display: "swap", // Shields layout shifting metrics across user edge locations
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"]
+const monoFontConfiguration = Geist_Mono({
+  variable: "--font-mono", // Ties perfectly to your --font-mono rule in globals.css
+  subsets: ["latin"],
+  display: "swap",
 });
 
-export const metadata: Metadata = {
-  title: "ClipForge AI | Viral clips from long-form video",
-  description:
-    "AI-powered clipping, subtitles, highlight detection, and vertical rendering for creator teams."
+// 2. Production Viewport Configuration Matrix
+export const viewport: Viewport = {
+  themeColor: "#07090f", // Aligns browser canvas elements to your OKLCH engine background
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  userScalable: true,
 };
 
-export default function RootLayout({
-  children
-}: Readonly<{
+// 3. System Metadata Definition Infrastructure
+export const metadata: Metadata = {
+  title: {
+    default: "ClipForge AI | Distributed Short-Form Video Processing Mesh",
+    template: "%s | ClipForge Core"
+  },
+  description: "AI-driven automated video clipping engine. Orchestrates automated transcription pipelines, semantic highlight ranking metrics, and stateless parallel FFmpeg 9:16 rendering clusters.",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://clipforge.ai"),
+  robots: {
+    index: true,
+    follow: true,
+  },
+  icons: {
+    icon: "/favicon.ico",
+    apple: "/apple-touch-icon.png",
+  }
+};
+
+interface RootLayoutProps {
   children: React.ReactNode;
-}>) {
+}
+
+export default function RootLayout({ children }: Readonly<RootLayoutProps>) {
   return (
-    <html lang="en" className={`dark ${geistSans.variable} ${geistMono.variable}`}>
-      <body className="font-sans antialiased">
-        <Providers>{children}</Providers>
+    <html 
+      lang="en" 
+      // SupressHydrationWarning blocks common browser extensions (like translation layers or password managers)
+      // from throwing unhandled DOM runtime mismatch warnings during rendering execution.
+      suppressHydrationWarning 
+      className={`${sansFontConfiguration.variable} ${monoFontConfiguration.variable}`}
+    >
+      <body className="font-sans antialiased text-neutral-200 selection:bg-emerald-500/20 selection:text-emerald-400">
+        <Providers>
+          {children}
+        </Providers>
       </body>
     </html>
   );
