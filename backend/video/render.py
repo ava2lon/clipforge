@@ -1,118 +1,113 @@
 import os
 import uuid
-import subprocess
+import asyncio
+import logging
 from typing import List, Dict, Any, Optional
+from pathlib import Path
 
-from core.constants import TEMP_RENDER_DIR
-from core.exceptions import PipelineError
+from backend.core.constants import TEMP_RENDER_DIR
+from backend.core.exceptions import PipelineError
+
+logger = logging.getLogger("clipforge.services.render_engine")
+
+# =========================================================
+# RUNTIME ENVIRONMENT PROVISIONING
+# =========================================================
+def _ensure_render_partition() -> None:
+    try:
+        os.makedirs(TEMP_RENDER_DIR, exist_ok=True)
+    except Exception as exc:
+        logger.critical(f"Failed to allocate temporary rendering partition bounds: {str(exc)}")
+        raise PipelineError(
+            message=f"Render directory allocation fault: {str(exc)}",
+            stage="rendering"
+        )
 
 
-# ---------------------------------------------------------
-# ENSURE OUTPUT DIRECTORY
-# ---------------------------------------------------------
-os.makedirs(TEMP_RENDER_DIR, exist_ok=True)
-
-
-# ---------------------------------------------------------
-# FFMPEG RENDER COMMAND BUILDER
-# ---------------------------------------------------------
+# =========================================================
+# UNIFIED FFmpeg FILTER GRAPH BUILDER
+# =========================================================
 def _build_render_command(
     video_path: str,
     subtitle_path: Optional[str],
     output_path: str,
     vertical: bool = True
-) -> list:
+) -> List[str]:
     """
-    Builds deterministic FFmpeg rendering command.
-    Optimized for:
-    - TikTok / Reels / Shorts (9:16)
-    - H.264 compatibility
-    - faststart streaming playback
+    Constructs a valid, single-pass FFmpeg command array.
+    Combines scaling, cropping, and subtitles into a single unified filter chain.
     """
+    cmd = ["ffmpeg", "-y", "-i", video_path]
+    video_filters = []
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i", video_path,
-    ]
-
-    # -----------------------------------------------------
-    # SUBTITLES (ASS FORMAT PREFERRED FOR STYLING)
-    # -----------------------------------------------------
-    if subtitle_path:
-        cmd.extend([
-            "-vf", f"subtitles={subtitle_path}"
-        ])
-
-    # -----------------------------------------------------
-    # VERTICAL FORMAT ENFORCEMENT
-    # -----------------------------------------------------
+    # 1. Handle Vertical Formats (9:16 aspect ratio crop)
     if vertical:
-        cmd.extend([
-            "-vf",
-            "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
-        ])
+        video_filters.append("scale=1080:1920:force_original_aspect_ratio=increase")
+        video_filters.append("crop=1080:1920")
 
-    # -----------------------------------------------------
-    # ENCODING SETTINGS (SAA-S OPTIMIZED)
-    # -----------------------------------------------------
+    # 2. Append Subtitles to the End of the Video Filter Graph
+    if subtitle_path:
+        # Sanitize windows backslashes and escape colons for strict FFmpeg filter graph parsing
+        safe_sub_path = subtitle_path.replace("\\", "/").replace(":", "\\:")
+        video_filters.append(f"subtitles='{safe_sub_path}'")
+
+    # 3. Consolidate Filters into a Single Filter Chain Flag
+    if video_filters:
+        cmd.extend(["-vf", ",".join(video_filters)])
+
+    # 4. Standard H.264 Playback Compatible Target Encoding Flags
     cmd.extend([
         "-c:v", "libx264",
         "-preset", "veryfast",
-        "-crf", "23",
+        "-crf", "22",
+        "-pix_fmt", "yuv420p",        # Ensure cross-platform mobile screen compatibility
         "-c:a", "aac",
         "-b:a", "128k",
-        "-movflags", "+faststart",
+        "-movflags", "+faststart",   # Shift index atom ahead for immediate CDN web-streaming
         output_path
     ])
 
     return cmd
 
 
-# ---------------------------------------------------------
-# INPUT VALIDATION
-# ---------------------------------------------------------
+# =========================================================
+# INTERNAL CONTEXT PARAMETER SPECIFICATION VALIDATION
+# =========================================================
 def _validate_inputs(video_path: str, output_path: str) -> None:
     if not video_path or not os.path.exists(video_path):
         raise PipelineError(
-            message="Invalid video input",
+            message=f"Source input asset missing from disk partitions: {video_path}",
             stage="rendering"
         )
 
     if not output_path:
         raise PipelineError(
-            message="Missing output path",
+            message="Target compilation output destination path cannot be null.",
             stage="rendering"
         )
 
 
-# ---------------------------------------------------------
-# SINGLE RENDER ENGINE
-# ---------------------------------------------------------
-def render_video(
+# =========================================================
+# ASYNC SINGLE COMPONENT VIDEO RENDERING PIPELINE
+# =========================================================
+async def render_video(
     video_path: str,
     subtitle_path: Optional[str] = None,
     job_id: Optional[str] = None,
     vertical: bool = True
 ) -> Dict[str, Any]:
     """
-    Renders final clip with optional subtitles.
-    Output:
-        {
-            "render_path": str,
-            "format": "mp4"
-        }
+    Asynchronously renders video clips with optional subtitle injections.
     """
+    _ensure_render_partition()
 
     try:
-        _validate_inputs(video_path, TEMP_RENDER_DIR)
-
         job_id = job_id or str(uuid.uuid4())
+        unique_token = str(uuid.uuid4())[:8]
+        output_path = os.path.join(TEMP_RENDER_DIR, f"{job_id}_render_{unique_token}.mp4")
 
-        output_path = os.path.join(
-            TEMP_RENDER_DIR,
-            f"{job_id}_render.mp4"
-        )
+        # Fixed: Validate using the actual output file path string instead of the directory path
+        _validate_inputs(video_path, output_path)
 
         cmd = _build_render_command(
             video_path=video_path,
@@ -121,25 +116,27 @@ def render_video(
             vertical=vertical
         )
 
-        process = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True
+        logger.info(f"Launching async rendering subprocess for tracking job: {job_id}")
+
+        # CRITICAL FIX: Non-blocking async process creation protects system loops
+        process = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
         )
+        stdout, stderr = await process.communicate()
 
         if process.returncode != 0:
+            err_log = stderr.decode(errors="ignore")[-1500:]
             raise PipelineError(
-                message="Video rendering failed",
+                message="Subprocess compilation engine failed during media asset render pass.",
                 stage="rendering",
-                details={
-                    "stderr": process.stderr[-1500:]
-                }
+                details={"stderr": err_log, "command": " ".join(cmd)}
             )
 
         if not os.path.exists(output_path):
             raise PipelineError(
-                message="Rendered file not created",
+                message="FFmpeg finished execution but output file is missing from target partitions.",
                 stage="rendering"
             )
 
@@ -151,76 +148,72 @@ def render_video(
 
     except PipelineError:
         raise
-
-    except Exception as e:
-        raise PipelineError(
-            message=f"Rendering failed: {str(e)}",
-            stage="rendering"
-        )
+    except Exception as exc:
+        logger.error(f"Execution tracking error caught during clip render step: {str(exc)}", exc_info=True)
+        raise PipelineError(message=f"Rendering engine workflow failure: {str(exc)}", stage="rendering")
 
 
-# ---------------------------------------------------------
-# BATCH RENDER ENGINE (WORKER MODE)
-# ---------------------------------------------------------
-def render_batch(
+# =========================================================
+# CONCURRENT ASYNC MULTI-SEGMENT BATCH RENDERING ENGINE
+# =========================================================
+async def render_batch(
     video_path: str,
     clips: List[Dict[str, Any]],
     subtitle_paths: Optional[List[str]] = None,
     vertical: bool = True
 ) -> List[Dict[str, Any]]:
     """
-    Renders multiple clips in batch mode.
-    Used by distributed workers.
+    Concurrently renders multiple video clips using bounded async task collection blocks.
     """
+    if not clips:
+        return []
 
-    try:
-        results = []
+    async def _worker_wrapper(idx: int, clip: Dict[str, Any]) -> Dict[str, Any]:
+        sub_path = None
+        if subtitle_paths and idx < len(subtitle_paths):
+            sub_path = subtitle_paths[idx]
 
-        for i, clip in enumerate(clips):
-
-            subtitle_path = None
-
-            if subtitle_paths and i < len(subtitle_paths):
-                subtitle_path = subtitle_paths[i]
-
-            result = render_video(
-                video_path=video_path,
-                subtitle_path=subtitle_path,
-                vertical=vertical
-            )
-
-            results.append({
-                **result,
-                "start": clip.get("start"),
-                "end": clip.get("end"),
-                "score": clip.get("score", 0)
-            })
-
-        return results
-
-    except Exception as e:
-        raise PipelineError(
-            message=f"Batch rendering failed: {str(e)}",
-            stage="rendering"
+        result = await render_video(
+            video_path=video_path,
+            subtitle_path=sub_path,
+            job_id=clip.get("job_id"),
+            vertical=vertical
         )
 
+        return {
+            **result,
+            "start": clip.get("start"),
+            "end": clip.get("end"),
+            "score": float(clip.get("score", 0.0))
+        }
 
-# ---------------------------------------------------------
-# SAFE CLEANUP
-# ---------------------------------------------------------
+    logger.info(f"Scheduling orchestration for {len(clips)} concurrent rendering passes.")
+    
+    # Process renderings concurrently using standard async gathering
+    tasks = [_worker_wrapper(i, clip) for i, clip in enumerate(clips)]
+    results = await asyncio.gather(*tasks, return_exceptions=False)
+    
+    return list(results)
+
+
+# =========================================================
+# ATOMIC WORKSPACE PURGE METRICS CLEANER
+# =========================================================
 def cleanup_renders(rendered_files: List[Dict[str, Any]]) -> None:
     """
-    Deletes rendered files after upload (optional).
+    Safely purges temporary renders from disk storage blocks.
+    Guaranteed to block execution errors from bubbling into active pipelines.
     """
+    if not rendered_files:
+        return
 
-    try:
-        for item in rendered_files:
-
-            path = item.get("render_path")
-
-            if path and os.path.exists(path):
-                os.remove(path)
-
-    except Exception:
-        # Never crash pipeline due to cleanup failure
-        pass
+    for item in rendered_files:
+        try:
+            path_str = item.get("render_path")
+            if path_str:
+                target = Path(path_str)
+                target.unlink(missing_ok=True)
+                logger.debug(f"Successfully purged temporary render asset: {path_str}")
+        except Exception as cleanup_err:
+            logger.warning(f"Storage clearance block caught a soft file-system tracking warning: {str(cleanup_err)}")
+p_err)}")
