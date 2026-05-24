@@ -1,180 +1,206 @@
-import time
-from typing import Dict, Any, Optional
+from __future__ import annotations
 
-from jobs.manager import (
-    get_job,
-    update_job,
-    complete_job,
-    fail_job
-)
+import asyncio
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
-from core.state import PipelineState
-from core.exceptions import PipelineError
+from backend.core import exceptions
+from backend.core.state import state_manager
+from backend.jobs import manager
+from backend.jobs.queue import dequeue_job
 
-# AI PIPELINE MODULES
-from ingestion.resolver import resolve_input
-from video.audio import extract_audio
-from ai.transcribe import transcribe_audio
-from ai.scoring import score_segments
-from ai.segmentation import generate_segments
-from video.clips import create_clips
-from video.subtitles import generate_ass_srt
-from video.render import render_video
-from video.encoder import encode_video
+# AI PIPELINE MODULE COORD INGESTION LAYER
+from backend.ingestion.resolver import resolve_input
+from backend.video.audio import extract_audio
+from backend.ai.transcribe import transcribe_audio
+from backend.ai.scoring import score_segments
+from backend.ai.segmentation import generate_segments
+from backend.video.clips import create_clips
+from backend.video.subtitles import generate_ass_srt
+from backend.video.render import render_video
+from backend.video.encoder import encode_video
 
-
-# ---------------------------------------------------------
-# WORKER CONFIG
-# ---------------------------------------------------------
-WORKER_SLEEP_INTERVAL = 1.5
+logger = logging.getLogger("clipforge.jobs.worker")
 
 
-# ---------------------------------------------------------
-# MAIN PIPELINE EXECUTION
-# ---------------------------------------------------------
-def process_job(job_id: str) -> Dict[str, Any]:
+# =========================================================
+# CORE ASYNC PIPELINE COORDINATOR
+# =========================================================
+
+async def process_job(job_id: str) -> Dict[str, Any]:
     """
-    Executes full AI clipping pipeline.
-    Flow:
-        ingest → audio → transcribe → score → segment → clip → render → encode
+    Executes the full AI clipping pipeline asynchronously.
+    Flow: ingest -> audio -> transcribe -> score -> segment -> clip -> render -> encode
     """
-
+    input_path: Optional[str] = None
+    
     try:
-        job = get_job(job_id)
-        payload = job.get("payload", {})
+        # Fetch the active job state tracking record
+        job = await manager.get_job(job_id)
+        if not job:
+            raise exceptions.JobNotFoundError(job_id=job_id)
 
-        update_job(job_id, stage=PipelineState.INGESTION)
-
-        # -------------------------------------------------
-        # 1. INGESTION
-        # -------------------------------------------------
-        input_path = resolve_input(payload)
-
-        update_job(job_id, stage=PipelineState.AUDIO_EXTRACTION)
+        payload: Dict[str, Any] = job.get("payload") or {}
 
         # -------------------------------------------------
-        # 2. AUDIO EXTRACTION
+        # 1. INGESTION GATEWAY
         # -------------------------------------------------
-        audio = extract_audio(input_path)
+        await manager.update_job(job_id, status="processing", progress=5, meta={"stage": "ingestion"})
+        
+        # CRITICAL FIX: Extract named keyword args to match your updated resolver schema
+        url_target = payload.get("url")
+        file_target = payload.get("file")
+        
+        input_path = await resolve_input(file=file_target, url=url_target, job_id=job_id)
+
+        # -------------------------------------------------
+        # 2. AUDIO DECOUPLING EXTRACTION
+        # -------------------------------------------------
+        await manager.update_job(job_id, status="processing", progress=15, meta={"stage": "audio_extraction"})
+        
+        # Run synchronous or heavy subprocess steps in a non-blocking thread pool executor
+        audio = await asyncio.to_thread(extract_audio, input_path)
         audio_path = audio["audio_path"]
 
-        update_job(job_id, stage=PipelineState.TRANSCRIPTION)
+        # -------------------------------------------------
+        # 3. AI TRANSCRIPTION LAYER
+        # -------------------------------------------------
+        await manager.update_job(job_id, status="processing", progress=30, meta={"stage": "transcription"})
+        transcript = await asyncio.to_thread(transcribe_audio, audio_path)
 
         # -------------------------------------------------
-        # 3. TRANSCRIPTION
+        # 4. INTENT SCORING HEURISTICS
         # -------------------------------------------------
-        transcript = transcribe_audio(audio_path)
-
-        update_job(job_id, stage=PipelineState.SCORING)
-
-        # -------------------------------------------------
-        # 4. SCORING
-        # -------------------------------------------------
-        scored = score_segments(transcript["segments"])
-
-        update_job(job_id, stage=PipelineState.SEGMENTATION)
+        await manager.update_job(job_id, status="processing", progress=45, meta={"stage": "scoring"})
+        scored = await asyncio.to_thread(score_segments, transcript.get("segments", []))
 
         # -------------------------------------------------
-        # 5. SEGMENTATION
+        # 5. WORKSPACE SEGMENTATION WINDOWS
         # -------------------------------------------------
-        segments = generate_segments(scored)
+        await manager.update_job(job_id, status="processing", progress=55, meta={"stage": "segmentation"})
+        segments = await asyncio.to_thread(generate_segments, scored)
 
-        update_job(job_id, stage=PipelineState.CLIPPING)
+        # -------------------------------------------------
+        # 6. VIDEO CLIPPING & SPLITTING
+        # -------------------------------------------------
+        await manager.update_job(job_id, status="processing", progress=65, meta={"stage": "clipping"})
+        clips = await asyncio.to_thread(create_clips, video_path=input_path, segments=segments, job_id=job_id)
 
         # -------------------------------------------------
-        # 6. CLIP GENERATION
+        # 7. SUBTITLE TRANSCRIPTION GENERATION
         # -------------------------------------------------
-        clips = create_clips(
-            video_path=input_path,
-            segments=segments,
-            job_id=job_id
+        await manager.update_job(job_id, status="processing", progress=75, meta={"stage": "subtitle_generation"})
+        subtitles = await asyncio.to_thread(generate_ass_srt, segments)
+
+        # -------------------------------------------------
+        # 8. SUBTITLE COMPOSITING & RENDERING
+        # -------------------------------------------------
+        await manager.update_job(job_id, status="processing", progress=85, meta={"stage": "rendering"})
+        rendered = await asyncio.to_thread(
+            render_video, video_path=input_path, subtitle_path=subtitles, job_id=job_id
         )
 
-        update_job(job_id, stage=PipelineState.RENDERING)
+        # -------------------------------------------------
+        # 9. HARDWARE OPTIMIZED ENCODING PASS
+        # -------------------------------------------------
+        await manager.update_job(job_id, status="processing", progress=95, meta={"stage": "encoding"})
+        encoded = await asyncio.to_thread(encode_video, rendered.get("render_path"))
 
         # -------------------------------------------------
-        # 7. SUBTITLE GENERATION
-        # -------------------------------------------------
-        subtitles = generate_ass_srt(segments)
-
-        update_job(job_id, stage=PipelineState.RENDERING)
-
-        # -------------------------------------------------
-        # 8. RENDER FINAL VIDEO
-        # -------------------------------------------------
-        rendered = render_video(
-            video_path=input_path,
-            subtitle_path=subtitles,
-            job_id=job_id
-        )
-
-        update_job(job_id, stage=PipelineState.ENCODING)
-
-        # -------------------------------------------------
-        # 9. ENCODING
-        # -------------------------------------------------
-        encoded = encode_video(rendered["render_path"])
-
-        # -------------------------------------------------
-        # FINAL RESULT
+        # PIPELINE AGGREGATION COMPLETION
         # -------------------------------------------------
         result = {
             "job_id": job_id,
             "clips": clips,
             "render": rendered,
             "encoded": encoded,
-            "transcript_length": len(transcript.get("segments", [])),
-            "clip_count": len(clips)
+            "metrics": {
+                "transcript_length": len(transcript.get("segments", [])),
+                "clip_count": len(clips),
+                "completed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            }
         }
 
-        complete_job(job_id, result)
-
+        await manager.complete_job(job_id, result)
+        logger.info("Pipeline executed successfully.", job_id=job_id, status="completed")
         return result
 
-    except PipelineError as e:
-        fail_job(job_id, str(e))
+    except exceptions.PipelineError as pipeline_fault:
+        logger.error("Core engine pipeline fault encountered.", job_id=job_id, stage=pipeline_fault.stage)
+        await manager.fail_job(job_id, error=pipeline_fault.message, details=pipeline_fault.details)
         raise
 
-    except Exception as e:
-        fail_job(job_id, f"Unhandled worker error: {str(e)}")
+    except Exception as runtime_fault:
+        logger.critical("Fatal crash condition intercepted inside worker thread loop.", job_id=job_id, exc_info=True)
+        await manager.fail_job(job_id, error=f"Unhandled runtime fault: {str(runtime_fault)}")
         raise
+    finally:
+        # Cleanup routine hook to sweep ephemeral files from disk if needed
+        _cleanup_job_scratch_workspace(input_path)
 
 
-# ---------------------------------------------------------
-# SIMPLE WORKER LOOP (SINGLE NODE MODE)
-# ---------------------------------------------------------
-def worker_loop(fetch_job_fn):
+# =========================================================
+# ASYNC WORKER POLLING ENGINE
+# =========================================================
+
+async def worker_loop() -> None:
     """
-    Continuous worker loop.
-    Designed for:
-    - single node deployment
-    - container runtime (HF Spaces / Docker)
+    Continuous event-driven worker loop using non-blocking Redis pop drivers.
+    Safe for long-running orchestration deployments inside container environments.
     """
-
+    logger.info("Asynchronous background worker loop initialized and tracking active pipelines.")
+    
     while True:
         try:
-            job_id = fetch_job_fn()
+            # CRITICAL FIX: Event-driven popping blocks via Redis list triggers without wasting CPU cycles
+            queue_transport_packet = await dequeue_job(timeout_seconds=10)
 
-            if not job_id:
-                time.sleep(WORKER_SLEEP_INTERVAL)
+            if not queue_transport_packet:
+                # Add a tiny yield point to prevent CPU lockups if Redis drops back into local fallback loops
+                await asyncio.sleep(0.5)
                 continue
 
-            process_job(job_id)
+            job_id = queue_transport_packet.get("job_id")
+            if not job_id:
+                continue
 
-        except Exception:
-            # prevent worker crash loop
-            time.sleep(WORKER_SLEEP_INTERVAL)
+            logger.info("Job match consumed from queue. Dispensing tasks.", job_id=job_id)
+            await process_job(job_id)
+
+        except asyncio.CancelledError:
+            logger.warning("Worker cancellation signal intercepted. Gracefully shutting down execution channels.")
+            break
+        except Exception as loop_error:
+            logger.error(f"Worker tracking loop caught an exception: {str(loop_error)}. Restarting sequence.")
+            await asyncio.sleep(2.0)
 
 
-# ---------------------------------------------------------
-# HEALTH CHECK
-# ---------------------------------------------------------
+# =========================================================
+# SYSTEM DIAGNOSTIC HEALTH CONTROLS
+# =========================================================
+
 def worker_health() -> Dict[str, Any]:
     """
-    Returns worker status for orchestration layer.
+    Returns worker cluster health diagnostics back to monitoring services or automated n8n queries.
     """
-
     return {
-        "status": "alive",
-        "timestamp": time.time()
+        "status": "operational",
+        "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "models_cached": state_manager.models_loaded
     }
+
+
+def _cleanup_job_scratch_workspace(input_path: Optional[str]) -> None:
+    """
+    Wipes parent raw video files from local workspace partitions after rendering completes.
+    """
+    if input_path:
+        try:
+            from pathlib import Path
+            target = Path(input_path)
+            if target.exists() and "static" not in target.parts:  # Preserve persistent system storage elements
+                target.unlink()
+                logger.debug(f"Cleared local pipeline temporary video source: {input_path}")
+        except Exception as cleanup_err:
+            logger.error(f"Failed to wipe temporary file target: {str(cleanup_err)}")
