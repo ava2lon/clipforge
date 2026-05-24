@@ -1,8 +1,10 @@
+import os
 from enum import Enum
-
+from pathlib import Path
+from typing import Set, Dict
 
 # ---------------------------------------------------------
-# SYSTEM IDENTITY
+# SYSTEM IDENTITY & ENVIRONMENTS
 # ---------------------------------------------------------
 APP_NAME = "ClipForge AI"
 APP_VERSION = "1.0.0"
@@ -14,7 +16,7 @@ SERVICE_ROLE_RENDER = "render_worker"
 
 
 # ---------------------------------------------------------
-# JOB STATES (CRITICAL FOR DISTRIBUTED SYSTEM)
+# JOB STATES (DISTRIBUTED STATE ENGINE TARGETS)
 # ---------------------------------------------------------
 class JobStatus(str, Enum):
     QUEUED = "queued"
@@ -30,20 +32,21 @@ class JobStatus(str, Enum):
 
 
 # ---------------------------------------------------------
-# PIPELINE STAGES (AI WORKFLOW CONTROL)
+# PIPELINE STAGES (AI WORKFLOW TRACKERS - SYNCED WITH SCHEMAS)
 # ---------------------------------------------------------
 class PipelineStage(str, Enum):
     INGESTION = "ingestion"
     AUDIO_EXTRACTION = "audio_extraction"
     TRANSCRIPTION = "transcription"
     SEGMENTATION = "segmentation"
-    HIGHLIGHT_DETECTION = "highlight_detection"
+    SCORING = "scoring"                 # CRITICAL FIX: Aligned with backend scoring execution layer
+    SPLITTING = "splitting"             # CRITICAL FIX: Aligned with Pydantic schema validation options
     CLIP_RENDERING = "clip_rendering"
     UPLOAD = "upload"
 
 
 # ---------------------------------------------------------
-# ERROR CODES (GLOBAL STANDARDIZATION)
+# ERROR CODES (GLOBAL REJECTION MAPS)
 # ---------------------------------------------------------
 class ErrorCode(str, Enum):
     VALIDATION_ERROR = "VALIDATION_ERROR"
@@ -67,24 +70,28 @@ class ErrorCode(str, Enum):
 
 
 # ---------------------------------------------------------
-# MEDIA CONSTRAINTS (VIDEO PIPELINE SAFETY LIMITS)
+# MEDIA PIPELINE SPECIFICATIONS & CONSTRAINTS
 # ---------------------------------------------------------
 MAX_UPLOAD_SIZE_MB = 500
-MAX_VIDEO_DURATION_SECONDS = 1800  # 30 minutes
+MAX_VIDEO_DURATION_SECONDS = 1800  # 30 Minutes
 MAX_CLIPS_PER_JOB = 20
 
-SUPPORTED_VIDEO_FORMATS = {
-    "mp4",
-    "mov",
-    "mkv",
-    "webm"
+# CRITICAL FIX: Explicit mapping between raw extensions and official MIME specs
+SUPPORTED_MIME_TYPES: Dict[str, str] = {
+    "video/mp4": "mp4",
+    "video/mov": "mov",
+    "video/quicktime": "mov",
+    "video/mkv": "mkv",
+    "video/x-matroska": "mkv",
+    "video/webm": "webm"
 }
 
+SUPPORTED_VIDEO_FORMATS: Set[str] = set(SUPPORTED_MIME_TYPES.values())
 SUPPORTED_AUDIO_SAMPLE_RATE = 16000
 
 
 # ---------------------------------------------------------
-# AI MODEL CONFIGURATION DEFAULTS
+# AI MODEL SELECTION ARCHETYPES
 # ---------------------------------------------------------
 DEFAULT_WHISPER_MODEL = "small"
 DEFAULT_DEVICE = "cpu"
@@ -92,10 +99,11 @@ DEFAULT_COMPUTE_TYPE = "int8"
 
 GPU_WHISPER_MODEL = "medium"
 GPU_DEVICE = "cuda"
+GPU_COMPUTE_TYPE = "float16"
 
 
 # ---------------------------------------------------------
-# PIPELINE PERFORMANCE LIMITS
+# CONCURRENCY AND EXECUTION LIMITS
 # ---------------------------------------------------------
 MAX_CONCURRENT_JOBS_PER_WORKER = 2
 WORKER_TIMEOUT_SECONDS = 900  # 15 minutes
@@ -104,7 +112,7 @@ RETRY_BACKOFF_SECONDS = 5
 
 
 # ---------------------------------------------------------
-# QUEUE NAMES (REDIS / BROKER SYSTEM)
+# BROKER QUEUE CHANNEL TOPICS
 # ---------------------------------------------------------
 QUEUE_DOWNLOAD = "queue:download"
 QUEUE_TRANSCRIBE = "queue:transcribe"
@@ -114,7 +122,7 @@ QUEUE_UPLOAD = "queue:upload"
 
 
 # ---------------------------------------------------------
-# STORAGE KEYS / BUCKETS
+# STORAGE KEYS / CLOUD OBJECT CONTAINERS
 # ---------------------------------------------------------
 STORAGE_BUCKET_RAW = "raw-videos"
 STORAGE_BUCKET_AUDIO = "audio-files"
@@ -123,7 +131,7 @@ STORAGE_BUCKET_THUMBNAILS = "thumbnails"
 
 
 # ---------------------------------------------------------
-# WEBHOOK EVENTS (AUTOMATION LAYER)
+# WEBHOOK EVENTS (AUTOMATION ENGINE OUTPUT CONTRACTS)
 # ---------------------------------------------------------
 class WebhookEventType(str, Enum):
     JOB_CREATED = "job.created"
@@ -136,7 +144,7 @@ class WebhookEventType(str, Enum):
 
 
 # ---------------------------------------------------------
-# METRICS LABELS (OBSERVABILITY STACK)
+# METRICS LABELS (PROMETHEUS/GRAFANA ENGINE TARGETS)
 # ---------------------------------------------------------
 METRIC_JOB_DURATION = "job_duration_seconds"
 METRIC_JOB_FAILURES = "job_failures_total"
@@ -145,7 +153,7 @@ METRIC_ACTIVE_WORKERS = "active_workers"
 
 
 # ---------------------------------------------------------
-# SECURITY LIMITS
+# SECURITY CONTRACT PARAMETERS
 # ---------------------------------------------------------
 MAX_REQUESTS_PER_MINUTE = 60
 API_KEY_LENGTH = 32
@@ -153,16 +161,19 @@ JWT_EXPIRY_SECONDS = 3600
 
 
 # ---------------------------------------------------------
-# TEMPORARY FILE SYSTEM PATHS
+# OS-INDEPENDENT SCRATCHPATH PATH ENGINE DEFINITIONS
 # ---------------------------------------------------------
-TEMP_DIR = "/tmp/clipforge"
-TEMP_VIDEO_DIR = "/tmp/clipforge/videos"
-TEMP_AUDIO_DIR = "/tmp/clipforge/audio"
-TEMP_RENDER_DIR = "/tmp/clipforge/render"
+# CRITICAL FIX: Utilize explicit pathlib token instances linked to dynamic environmental entries
+BASE_SCRATCH_ROOT = Path(os.getenv("CLIPFORGE_SCRATCH_DIR", "/tmp/clipforge")).resolve()
+
+TEMP_DIR = BASE_SCRATCH_ROOT
+TEMP_VIDEO_DIR = BASE_SCRATCH_ROOT / "videos"
+TEMP_AUDIO_DIR = BASE_SCRATCH_ROOT / "audio"
+TEMP_RENDER_DIR = BASE_SCRATCH_ROOT / "render"
 
 
 # ---------------------------------------------------------
-# LOGGING CONTEXT KEYS
+# GLOBAL OBSERVABILITY TELEMETRY MATRIX CONTEXT KEYS
 # ---------------------------------------------------------
 LOG_JOB_ID = "job_id"
 LOG_USER_ID = "user_id"
