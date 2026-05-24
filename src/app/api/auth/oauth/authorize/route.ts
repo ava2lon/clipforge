@@ -1,42 +1,105 @@
-/**
- * OAuth Authorization Initiator
- * Starts the OAuth flow by redirecting to the provider's authorization URL
- */
+import { NextRequest, NextResponse } from "next/server";
+import { OAuthService } from "@/lib/oauth/service";
+// Assuming redis client instance or utility is exported from your cache config lib
+import { redis } from "@/lib/redis"; 
+import crypto from "crypto";
 
-import { NextRequest, NextResponse } from 'next/server';
-import { OAuthService } from '@/lib/oauth/service';
-import crypto from 'crypto';
+// Type contract defining valid incoming ingestion payloads
+interface AuthorizeRequestBody {
+  provider: "tiktok" | "youtube" | "instagram" | "facebook";
+  userId: string; // Tightly couples the integration token to a localized identity profile
+}
+
+/**
+ * Helper to generate an unguessable high-entropy PKCE string sequence
+ */
+function generateCodeVerifier(): string {
+  return crypto.randomBytes(32).toString("base64url");
+}
+
+/**
+ * Helper to generate a SHA-256 code challenge matrix from an active verifier sequence
+ */
+function generateCodeChallenge(verifier: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(verifier)
+    .digest("base64url");
+}
 
 export async function POST(request: NextRequest) {
   try {
-    const { provider } = await request.json();
+    const body = (await request.json()) as AuthorizeRequestBody;
+    const { provider, userId } = body;
 
-    if (!provider) {
+    // Strict parameter boundary assertions
+    if (!provider || !userId) {
       return NextResponse.json(
-        { error: 'Provider is required' },
+        { 
+          error: "Bad Request", 
+          message: "Both 'provider' and 'userId' fields are strictly required parameters." 
+        },
         { status: 400 }
       );
     }
 
-    // Generate random state for CSRF protection
-    const state = crypto.randomBytes(32).toString('hex');
+    // Verify system support vectors before executing transactional logic
+    const supportedProviders = ["tiktok", "youtube", "instagram", "facebook"];
+    if (!supportedProviders.includes(provider.toLowerCase())) {
+      return NextResponse.json(
+        { 
+          error: "Unprocessable Entity", 
+          message: `The specified target provider '${provider}' is not natively mapped to active system drivers.` 
+        },
+        { status: 422 }
+      );
+    }
 
-    // TODO: Store state in Redis/database with expiration (5-10 minutes)
-    // await setOAuthState(state, { provider, userId }, 600);
+    // Cryptographic token generations for state track matching and PKCE mitigation
+    const state = crypto.randomBytes(32).toString("hex");
+    const codeVerifier = generateCodeVerifier();
+    const codeChallenge = generateCodeChallenge(codeVerifier);
 
-    // Generate authorization URL
-    const authUrl = OAuthService.generateAuthorizationUrl(provider, state);
+    // Save contextual operational states down into Redis cache block with a 10-minute TTL expiry profile
+    const cacheKey = `oauth:state:${state}`;
+    const cachePayload = {
+      provider: provider.toLowerCase(),
+      userId,
+      codeVerifier, // Retrieved later inside the dynamic callback route to finalize the exchange handshake
+    };
 
-    return NextResponse.json({
-      url: authUrl,
-      state, // Return state for client-side storage if needed
+    // Commit payload transactional save block
+    await redis.setex(cacheKey, 600, JSON.stringify(cachePayload));
+
+    // Generate fully configured authorization redirect URL string with active query params
+    const authUrl = OAuthService.generateAuthorizationUrl({
+      provider: provider.toLowerCase(),
+      state,
+      codeChallenge,
+      codeChallengeMethod: "S256"
     });
+
+    // Return production response frame back to client container
+    return NextResponse.json(
+      {
+        success: true,
+        url: authUrl,
+        state, // Returned for localized reference verification matches if client runs supplementary hooks
+      },
+      { status: 200 }
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+          "Pragma": "no-cache",
+        }
+    );
+
   } catch (error) {
-    console.error('OAuth authorization error:', error);
+    console.error("Critical OAuth Authorization Initiation Error:", error);
 
     return NextResponse.json(
       {
-        error: error instanceof Error ? error.message : 'Failed to initiate OAuth flow',
+        error: "Internal Server Error",
+        message: error instanceof Error ? error.message : "Failed to safely initiate external provider handshake pipeline.",
       },
       { status: 500 }
     );
