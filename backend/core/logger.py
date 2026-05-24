@@ -4,94 +4,114 @@ import json
 import logging
 import sys
 import time
-from typing import Any, Dict
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 
 # =========================================================
-# JSON FORMATTER
+# ENHANCED ENTERPRISE JSON FORMATTER
 # =========================================================
 
 class JsonFormatter(logging.Formatter):
     """
-    Structured JSON logging formatter.
+    Structured JSON log formatter designed for high-concurrency stream ingestion.
+    Gracefully handles un-serializable execution types and structural boundaries.
     """
 
     def format(self, record: logging.LogRecord) -> str:
-
+        # Construct standard enterprise trace context payload
         payload: Dict[str, Any] = {
-            "timestamp": time.time(),
+            "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
+            "context": {
+                "file": record.filename,
+                "line": record.lineno,
+                "function": record.funcName,
+                "process_id": record.process,
+                "thread_name": record.threadName
+            }
         }
 
-        # Optional extra fields
+        # Safe extraction loop filtering internal Python tracking metrics
         if hasattr(record, "__dict__"):
+            internal_fields = {
+                "name", "msg", "args", "levelname", "levelno", "pathname", "filename",
+                "module", "exc_info", "exc_text", "stack_info", "lineno", "funcName",
+                "created", "msecs", "relativeCreated", "thread", "threadName",
+                "processName", "process"
+            }
+            
             for key, value in record.__dict__.items():
-
-                if key.startswith("_"):
+                if key.startswith("_") or key in internal_fields:
                     continue
-
-                if key in {
-                    "name",
-                    "msg",
-                    "args",
-                    "levelname",
-                    "levelno",
-                    "pathname",
-                    "filename",
-                    "module",
-                    "exc_info",
-                    "exc_text",
-                    "stack_info",
-                    "lineno",
-                    "funcName",
-                    "created",
-                    "msecs",
-                    "relativeCreated",
-                    "thread",
-                    "threadName",
-                    "processName",
-                    "process",
-                }:
-                    continue
-
+                # Append user-defined contextual data to the root payload
                 payload[key] = value
 
+        # Format stack traces cleanly if an unhandled runtime error occurs
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
+        elif record.exc_text:
+            payload["exception"] = record.exc_text
 
-        return json.dumps(payload)
+        # CRITICAL FIX: Safe string injection layer to intercept non-serializable objects
+        return json.dumps(payload, default=self._json_serialization_fallback)
+
+    @staticmethod
+    def _json_serialization_fallback(obj: Any) -> str:
+        """
+        Prevents runtime logging failures by coercing non-primitive types 
+        (e.g., Path, UUID, Exception) into standard strings.
+        """
+        if isinstance(obj, datetime):
+            return obj.isoformat()
+        try:
+            return str(obj)
+        except Exception:
+            return f"<Unserializable Type: {type(obj).__name__}>"
 
 
 # =========================================================
-# LOGGER FACTORY
+# IDEMPOTENT LOGGER FACTORY
 # =========================================================
 
 def get_logger(name: str = "clipforge") -> logging.Logger:
     """
-    Returns enterprise-grade structured logger.
+    Returns an idempotent, thread-safe structured logger context.
+    Prevents duplicate stream writes when sub-modules initialize logging layers.
     """
+    target_logger = logging.getLogger(name)
 
-    logger = logging.getLogger(name)
+    # Set strict global operational filter level matching production targets
+    target_logger.setLevel(logging.INFO)
 
-    if logger.handlers:
-        return logger
+    # CRITICAL FIX: Traverse tree hierarchy to prevent handler duplication loops
+    current_logger = target_logger
+    has_json_handler = False
+    
+    while current_logger:
+        if any(isinstance(h.formatter, JsonFormatter) for h in current_logger.handlers):
+            has_json_handler = True
+            break
+        if not current_logger.propagate:
+            break
+        current_logger = current_logger.parent
 
-    logger.setLevel(logging.INFO)
+    # Instantiate handler only if no parent node features an active JSON formatter
+    if not has_json_handler:
+        stdout_handler = logging.StreamHandler(sys.stdout)
+        stdout_handler.setFormatter(JsonFormatter())
+        target_logger.addHandler(stdout_handler)
 
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(JsonFormatter())
+    # Disable generic standard fallback root propagation loops
+    target_logger.propagate = False
 
-    logger.addHandler(handler)
-
-    logger.propagate = False
-
-    return logger
+    return target_logger
 
 
 # =========================================================
-# DEFAULT LOGGER
+# BASELINE INSTANTIATION PROVIDER
 # =========================================================
 
 logger = get_logger("clipforge")
