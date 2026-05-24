@@ -1,282 +1,167 @@
 from __future__ import annotations
 
-import time
-import threading
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
-from queue import Queue, Empty
-from typing import Any, Dict, Optional, List
+from backend.core.exceptions import QueueError
+from backend.core.state import state_manager
+from backend.jobs.manager import create_job, update_job
 
-from core.state import AppState
-from core.logger import get_logger
+logger = logging.getLogger("clipforge.queue")
 
-
-logger = get_logger("clipforge.queue")
+# Centralized namespace keys for Redis data structures
+REDIS_QUEUE_KEY = "clipforge:pipeline:queue"
 
 
 # =========================================================
-# MEMORY QUEUE BACKEND
+# DISTRIBUTED REDIS QUEUE CORE Engine
 # =========================================================
 
-class MemoryQueue:
+class RedisWorkflowQueue:
     """
-    Enterprise-safe in-memory queue backend.
-    Suitable for:
-    - HuggingFace Spaces
-    - Single-node deployments
-    - Development environments
-    Upgrade path:
-    - Redis
-    - RabbitMQ
-    - Kafka
+    High-throughput asynchronous distributed queue worker layer.
+    Utilizes atomic Redis primitives to coordinate jobs across cluster nodes.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
+        # Fallback local container if Redis cluster engines are uninitialized
+        import asyncio
+        self._local_fallback: asyncio.Queue[str] = asyncio.Queue()
 
-        self._queue: Queue = Queue()
+    @property
+    def is_distributed(self) -> bool:
+        return state_manager._redis_client is not None
 
-        self._lock = threading.Lock()
+    async def push(self, job_payload: Dict[str, Any]) -> None:
+        """
+        Pushes a serialized job descriptor block onto the tail of the queue.
+        """
+        serialized_job = json.dumps(job_payload)
+        
+        if self.is_distributed:
+            try:
+                assert state_manager._redis_client is not None
+                # LPUSH guarantees atomic push operations across multiple API workers
+                await state_manager._redis_client.lpush(REDIS_QUEUE_KEY, serialized_job)
+            except Exception as exc:
+                raise QueueError(message="Failed to append job payload to distributed cache.", details={"error": str(exc)})
+        else:
+            await self._local_fallback.put(serialized_job)
 
-        self._size: int = 0
+    async def pop(self, timeout_seconds: int = 5) -> Optional[Dict[str, Any]]:
+        """
+        Pops the next available job execution block using non-blocking async loops.
+        """
+        if self.is_distributed:
+            try:
+                assert state_manager._redis_client is not None
+                # BRPOP blocks atomically without consuming CPU cycles or locking the event loop
+                result = await state_manager._redis_client.brpop(REDIS_QUEUE_KEY, timeout=timeout_seconds)
+                if not result:
+                    return None
+                
+                # Redis BRPOP returns a tuple: (list_key, element_value)
+                _, raw_payload = result
+                return json.loads(raw_payload)
+            except Exception as exc:
+                logger.error(f"Distributed dequeue pop operations failed: {str(exc)}")
+                return None
+        else:
+            import asyncio
+            try:
+                # Local fallback using async wait timers
+                if self._local_fallback.empty():
+                    await asyncio.sleep(0.1)
+                    return None
+                raw_payload = await asyncio.wait_for(self._local_fallback.get(), timeout=float(timeout_seconds))
+                return json.loads(raw_payload)
+            except (asyncio.TimeoutError, asyncio.QueueEmpty):
+                return None
 
-    # =====================================================
-    # PUSH JOB
-    # =====================================================
+    async def get_depth(self) -> int:
+        if self.is_distributed:
+            try:
+                assert state_manager._redis_client is not None
+                return await state_manager._redis_client.llen(REDIS_QUEUE_KEY)
+            except Exception:
+                return 0
+        return self._local_fallback.qsize()
 
-    def push(self, job: Dict[str, Any]) -> None:
 
-        with self._lock:
-
-            self._queue.put(job)
-
-            self._size += 1
-
-    # =====================================================
-    # POP JOB
-    # =====================================================
-
-    def pop(
-        self,
-        timeout: int = 5,
-    ) -> Optional[Dict[str, Any]]:
-
-        try:
-
-            job = self._queue.get(timeout=timeout)
-
-            with self._lock:
-                self._size -= 1
-
-            return job
-
-        except Empty:
-            return None
-
-    # =====================================================
-    # SIZE
-    # =====================================================
-
-    def size(self) -> int:
-
-        return self._size
-
-    # =====================================================
-    # EMPTY CHECK
-    # =====================================================
-
-    def is_empty(self) -> bool:
-
-        return self._size == 0
+# Global Singleton instance provider
+_queue_manager = RedisWorkflowQueue()
 
 
 # =========================================================
-# GLOBAL QUEUE INSTANCE
+# SYSTEM INTERFACE GATEWAYS (FULLY ASYNC)
 # =========================================================
 
-_queue_instance: Optional[MemoryQueue] = None
-
-
-# =========================================================
-# INITIALIZATION
-# =========================================================
-
-def init_queue() -> MemoryQueue:
+async def enqueue_job(job_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Initializes queue backend.
-    Called during application startup.
+    Primary interface to queue tasks. Automatically synchronizes state tracking registries
+    and pushes tasks to workers. Safe for direct ingestion endpoint consumption.
     """
+    timestamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    
+    # Check if a state entry already exists; if not, initialize it through our manager
+    try:
+        await update_job(job_id, status="pending")
+    except Exception:
+        # Fall back to instantiation if the upstream handler skipped registration
+        await create_job(job_id, payload)
+        await update_job(job_id, status="pending")
 
-    global _queue_instance
-
-    if _queue_instance is not None:
-
-        logger.info("Queue already initialized")
-
-        return _queue_instance
-
-    logger.info("Initializing MemoryQueue backend")
-
-    _queue_instance = MemoryQueue()
-
-    AppState.set_queue(_queue_instance)
-
-    logger.info("Queue initialized successfully")
-
-    return _queue_instance
-
-
-# =========================================================
-# ACCESSOR
-# =========================================================
-
-def get_queue() -> MemoryQueue:
-    """
-    Returns active queue backend.
-    """
-
-    if _queue_instance is None:
-        raise RuntimeError(
-            "Queue not initialized. Call init_queue() first."
-        )
-
-    return _queue_instance
-
-
-# =========================================================
-# ENQUEUE
-# =========================================================
-
-def enqueue_job(
-    job_id: str,
-    payload: Dict[str, Any],
-) -> Dict[str, Any]:
-    """
-    Pushes job into queue.
-    """
-
-    queue = get_queue()
-
-    job = {
+    queue_transport_packet = {
         "job_id": job_id,
         "payload": payload,
         "status": "queued",
-        "created_at": time.time(),
+        "enqueued_at": timestamp
     }
 
-    queue.push(job)
+    # Asynchronously dispatch to active workers
+    await _queue_manager.push(queue_transport_packet)
+    
+    logger.info("Job successfully injected into broker pipeline stream.", job_id=job_id, engine="redis_list")
+    return queue_transport_packet
 
-    logger.info(
-        "Job enqueued",
-        extra={
-            "job_id": job_id,
-        },
-    )
 
-    return job
+async def dequeue_job(timeout_seconds: int = 5) -> Optional[Dict[str, Any]]:
+    """
+    Polls the active broker queues for the next runnable task context.
+    Called by background loop workers.
+    """
+    return await _queue_manager.pop(timeout=timeout_seconds)
+
+
+async def get_queue_depth() -> int:
+    """
+    Returns total pending queue length. Useful for load metrics or scaling decisions.
+    """
+    return await _queue_manager.get_depth()
 
 
 # =========================================================
-# DEQUEUE
+# LEGACY WRAPPER LAYER (DECOUPLING/MAPPING PATTERNS)
 # =========================================================
 
-def dequeue_job(
-    timeout: int = 5,
-) -> Optional[Dict[str, Any]]:
+async def register_job(job_id: str, payload: Dict[str, Any]) -> None:
     """
-    Fetches next job from queue.
+    Asynchronous compatibility shim for backend creation paths.
     """
-
-    queue = get_queue()
-
-    job = queue.pop(timeout=timeout)
-
-    if job:
-
-        logger.info(
-            "Job dequeued",
-            extra={
-                "job_id": job["job_id"],
-            },
-        )
-
-    return job
+    await create_job(job_id=job_id, payload=payload)
 
 
-# =========================================================
-# QUEUE METRICS
-# =========================================================
-
-def queue_size() -> int:
+async def update_job_status(job_id: str, status: str, updates: Optional[Dict[str, Any]] = None) -> None:
     """
-    Returns queue depth.
+    Asynchronous compatibility wrapper for downstream automation notifications.
     """
-
-    return get_queue().size()
-
-
-def queue_empty() -> bool:
-    """
-    Returns queue empty state.
-    """
-
-    return get_queue().is_empty()
-
-
-# =========================================================
-# JOB REGISTRY HELPERS
-# =========================================================
-
-def register_job(
-    job_id: str,
-    payload: Dict[str, Any],
-) -> None:
-    """
-    Registers job into AppState.
-    """
-
-    AppState.create_job(
-        job_id,
-        {
-            "job_id": job_id,
-            "status": "queued",
-            "payload": payload,
-            "created_at": time.time(),
-        },
-    )
-
-
-def update_job_status(
-    job_id: str,
-    status: str,
-    updates: Optional[Dict[str, Any]] = None,
-) -> None:
-    """
-    Updates job state safely.
-    """
-
-    data = {
-        "status": status,
-        "updated_at": time.time(),
-    }
-
+    progress = None
+    meta = None
+    
     if updates:
-        data.update(updates)
-
-    AppState.update_job(job_id, data)
-
-
-def get_job(
-    job_id: str,
-) -> Optional[Dict[str, Any]]:
-    """
-    Returns job metadata.
-    """
-
-    return AppState.get_job(job_id)
-
-
-def list_jobs() -> List[Dict[str, Any]]:
-    """
-    Returns all active jobs.
-    """
-
-    return list(AppState.list_jobs().values())
+        progress = updates.pop("progress", None)
+        meta = updates
+        
+    await update_job(job_id=job_id, status=status, progress=progress, meta=meta)
