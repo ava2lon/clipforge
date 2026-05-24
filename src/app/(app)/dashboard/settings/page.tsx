@@ -11,7 +11,7 @@ import { OAuthIntegrationCard } from "@/components/integrations/OAuthIntegration
 import { Settings, Shield, Share2, Save, KeyRound } from "lucide-react";
 
 export default function SettingsPage() {
-  const [workspaceName, setWorkspaceName] = useState("Mercā Studio Node");
+  const [workspaceName, setWorkspaceName] = useState("ClipForge Studio Node");
   const [isUpdating, setIsUpdating] = useState(false);
 
   const handleUpdateWorkspace = async (e: React.FormEvent) => {
