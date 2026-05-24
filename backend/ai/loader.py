@@ -1,162 +1,146 @@
 from __future__ import annotations
 
+import logging
 import threading
+import numpy as np
 from typing import Any, Dict, Optional
 
 from faster_whisper import WhisperModel
 
-from config import (
-    WHISPER_MODEL,
-    WHISPER_DEVICE,
-    WHISPER_COMPUTE_TYPE,
-)
-
+# Enforce clean package lookups using verified architecture constants
+from app.config import settings
 from core.state import AppState
-from logging import getLogger
+from core.exceptions import PipelineError
 
+logger = logging.getLogger("clipforge.ai.loader")
 
-logger = getLogger("clipforge.ai.loader")
-
-
-# =========================================================
-# INTERNAL STATE
-# =========================================================
-
-_model_lock = threading.Lock()
+# ---------------------------------------------------------
+# MUTEX STATE MATRIX
+# ---------------------------------------------------------
+_model_lock = threading.RLock()  # Re-entrant lock to prevent nested thread deadlock conditions
 _models_loaded = False
 
 
-# =========================================================
-# MODEL LOADER
-# =========================================================
-
-
+# ---------------------------------------------------------
+# MODEL INITIALIZATION CORE
+# ---------------------------------------------------------
 def _load_whisper_model() -> WhisperModel:
     """
-    Loads Faster-Whisper model.
-    Production-safe initialization.
+    Instantiates the Faster-Whisper weights safely into memory space.
     """
-
     logger.info(
-        "Loading Faster-Whisper model",
+        "Initializing Faster-Whisper layer metrics on target compute node",
         extra={
-            "model": WHISPER_MODEL,
-            "device": WHISPER_DEVICE,
-            "compute_type": WHISPER_COMPUTE_TYPE,
+            "model": settings.WHISPER_MODEL,
+            "device": settings.WHISPER_DEVICE,
+            "compute_type": settings.WHISPER_COMPUTE_TYPE,
         },
     )
 
-    model = WhisperModel(
-        model_size_or_path=WHISPER_MODEL,
-        device=WHISPER_DEVICE,
-        compute_type=WHISPER_COMPUTE_TYPE,
-    )
+    try:
+        # Instantiate model weights into thread memory
+        model = WhisperModel(
+            model_size_or_path=settings.WHISPER_MODEL,
+            device=settings.WHISPER_DEVICE,
+            compute_type=settings.WHISPER_COMPUTE_TYPE,
+        )
+        logger.info("Faster-Whisper neural layers loaded successfully.")
+        return model
+    except Exception as err:
+        raise PipelineError(
+            message=f"Model weight memory allocation mapping error: {str(err)}",
+            stage="ingestion"
+        )
 
-    logger.info("Faster-Whisper model loaded successfully")
 
-    return model
-
-
-# =========================================================
-# PUBLIC API
-# =========================================================
-
-
+# ---------------------------------------------------------
+# PUBLIC EXECUTION FACTORY
+# ---------------------------------------------------------
 def load_models() -> Dict[str, Any]:
     """
-    Loads and registers all AI models.
-    Called during application startup.
+    Loads and registers all AI weights within the global Application State container.
+    Guarantees idempotency via re-entrant mutual exclusion bounds.
     """
-
     global _models_loaded
 
     with _model_lock:
-
-        # Prevent duplicate loading
         if _models_loaded:
             existing = AppState.get_models()
-            if existing:
+            if existing and "whisper" in existing:
                 return existing
 
-        whisper_model = _load_whisper_model()
-
+        whisper_instance = _load_whisper_model()
         models = {
-            "whisper": whisper_model,
+            "whisper": whisper_instance,
         }
 
         AppState.set_models(models)
-
         _models_loaded = True
-
-        logger.info("All AI models registered into AppState")
-
+        
+        logger.info("All AI models registered into system state successfully.")
         return models
-
 
 
 def get_model(name: str) -> Any:
     """
-    Retrieve a loaded model by name.
+    Thread-safe model instance lookups. Prevents dirty reads during multi-worker execution cycles.
     """
+    with _model_lock:
+        models = AppState.get_models()
+        if not models:
+            raise RuntimeError("[AI Loader Exception]: Infrastructure systems are not yet initialized.")
 
-    models = AppState.get_models()
+        model = models.get(name)
+        if not model:
+            raise RuntimeError(f"[AI Loader Exception]: Target model parameters map matches no records: '{name}'")
 
-    if not models:
-        raise RuntimeError("AI models are not initialized")
-
-    model = models.get(name)
-
-    if not model:
-        raise RuntimeError(f"Requested model not found: {name}")
-
-    return model
-
+        return model
 
 
 def get_whisper_model() -> WhisperModel:
     """
-    Convenience accessor.
+    Dedicated convenience interface wrapper tracking transcript operations.
     """
-
     return get_model("whisper")
-
 
 
 def models_loaded() -> bool:
     """
-    Returns model readiness state.
+    Atomic verification lookup checking operational state readiness.
     """
-
-    return _models_loaded
-
-
-# =========================================================
-# WARMUP
-# =========================================================
+    with _model_lock:
+        return _models_loaded
 
 
+# ---------------------------------------------------------
+# COMPUTATIONAL ENGINE WARMUP UTILITY
+# ---------------------------------------------------------
 def warmup_models() -> None:
     """
-    Executes lightweight inference warmup.
-    Prevents first-request latency spikes.
+    Executes a lightweight, realistic 16kHz silent waveform inference run.
+    Ensures execution caches are hot, preventing first-request latency spikes.
     """
-
     try:
         model = get_whisper_model()
 
-        # Tiny silent buffer inference warmup
+        # CRITICAL FIX: Generate 1-second of authentic 16kHz audio data to prevent VRAM allocation page errors
+        sample_rate = 16000
+        duration = 1.0
+        synthetic_silent_waveform = np.zeros(int(sample_rate * duration), dtype=np.float32)
+
+        # Trigger inference execution sequence to populate engine caches safely
         segments, _ = model.transcribe(
-            audio=[],
+            audio=synthetic_silent_waveform,
             language="en",
             beam_size=1,
         )
 
+        # Exhaust iterator frames to ensure complete model execution path processing
         list(segments)
-
-        logger.info("AI warmup completed")
+        logger.info("AI execution warmups completed successfully. System hot.")
 
     except Exception as exc:
         logger.warning(
-            "Warmup skipped or failed",
+            "AI hardware pipeline warmups skipped or dropped",
             extra={"error": str(exc)},
         )
