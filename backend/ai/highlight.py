@@ -7,226 +7,228 @@ from core.exceptions import PipelineError
 
 
 # ---------------------------------------------------------
-# KEYWORD SIGNAL ENGINE (LIGHTWEIGHT HEURISTICS)
+# KEYWORD SIGNAL ENGINE (REFINED HEURISTICS)
 # ---------------------------------------------------------
 HIGH_INTENT_PATTERNS = [
-    r"\b(important|key|crucial|secret|hack|tip|strategy)\b",
-    r"\b(you should|you must|never|always)\b",
-    r"\b(this is why|the reason|what happens)\b",
-    r"\b(shocking|insane|crazy|unbelievable)\b"
+    r"\b(important|key|crucial|secret|hack|tip|strategy|framework)\b",
+    r"\b(you should|you must|never|always|stop doing)\b",
+    r"\b(this is why|the reason|what happens|how I built)\b",
+    r"\b(shocking|insane|crazy|unbelievable|mind-blowing)\b"
 ]
 
 
-# ---------------------------------------------------------
-# SENTENCE NORMALIZATION
-# ---------------------------------------------------------
 def _clean_text(text: str) -> str:
+    if not text:
+        return ""
     return re.sub(r"\s+", " ", text.strip().lower())
 
 
-# ---------------------------------------------------------
-# INTENT SCORE (HEURISTIC VIRALITY ESTIMATOR)
-# ---------------------------------------------------------
-def _score_segment(text: str, duration: float) -> float:
+def _score_segment(text: str, duration: float) -> Dict[str, float]:
     """
-    Lightweight virality scoring function.
-    Combines:
-    - keyword intensity
-    - text density
-    - duration normalization
+    Computes a multi-dimensional virality matrix to fulfill frontend schema contracts.
+    Returns composite metrics mapping from 0.0 to 100.0.
     """
-
     text_clean = _clean_text(text)
+    if not text_clean:
+        return {"viral": 0.0, "hook": 0.0, "emotion": 0.0, "retention": 0.0}
 
-    keyword_score = 0
-
+    keyword_matches = 0
     for pattern in HIGH_INTENT_PATTERNS:
         if re.search(pattern, text_clean):
-            keyword_score += 1.5
+            keyword_matches += 1
 
-    # Avoid extremely short or long segments
-    length_penalty = 0
-
-    if duration < 2:
-        length_penalty = 1.0
-    elif duration > 60:
-        length_penalty = 0.5
-
-    # Text richness heuristic
+    # Text structural density tracking
     word_count = len(text_clean.split())
-    richness = min(word_count / 20, 2.0)
+    words_per_second = word_count / max(duration, 0.1)
+    
+    # Base structural scoring calculations (Clamped normalized limits)
+    hook_score = min(50.0 + (keyword_matches * 15.0), 100.0)
+    emotion_score = min(40.0 + (keyword_matches * max(1.0, words_per_second)), 100.0)
+    
+    # Pace performance scoring penalty parameters
+    retention_score = 90.0
+    if words_per_second > 3.5 or words_per_second < 1.2:
+        retention_score -= 25.0  # Penalize speech that is too fast or features dead space
 
-    score = (keyword_score + richness) - length_penalty
+    # Context length optimization penalties
+    length_penalty = 0.0
+    if duration < 5.0:
+        length_penalty = 20.0
+    elif duration > 65.0:
+        length_penalty = 15.0
 
-    return round(max(score, 0.0), 4)
+    composite_viral = ((hook_score * 0.4) + (emotion_score * 0.3) + (retention_score * 0.3)) - length_penalty
+    composite_viral = max(0.0, min(100.0, composite_viral))
+
+    return {
+        "viral": round(composite_viral, 2),
+        "hook": round(hook_score, 2),
+        "emotion": round(emotion_score, 2),
+        "retention": round(retention_score, 2)
+    }
 
 
-# ---------------------------------------------------------
-# SEGMENT MERGING (SMOOTH CLIP BOUNDARIES)
-# ---------------------------------------------------------
-def _merge_segments(segments: List[Dict[str, Any]], max_gap: float = 1.5) -> List[Dict[str, Any]]:
+def _merge_segments(segments: List[Dict[str, Any]], max_gap: float = 2.0) -> List[Dict[str, Any]]:
+    """
+    Merges chronologically sequential elements to protect sentence integrity.
+    """
     if not segments:
         return []
 
-    merged = [segments[0].copy()]
-
-    for seg in segments[1:]:
+    # CRITICAL FIX: Re-sort segments chronologically to resolve the boundary overlap bug
+    chronological_segments = sorted(segments, key=lambda x: x["start"])
+    
+    merged: List[Dict[str, Any]] = []
+    
+    for seg in chronological_segments:
+        if not merged:
+            merged.append(seg.copy())
+            continue
+            
         last = merged[-1]
-
         gap = seg["start"] - last["end"]
 
-        if gap <= max_gap:
-            last["end"] = seg["end"]
-            last["text"] += " " + seg["text"]
+        # Enforce narrative merging rules and cap the total video clip size to 60 seconds
+        if gap <= max_gap and (seg["end"] - last["start"]) <= 60.0:
+            last["end"] = max(last["end"], seg["end"])
+            last["text"] = f"{last['text'].strip()} {seg['text'].strip()}"
+            # Average out the sub-metrics across merged clusters
+            last["viral_scores"].append(seg["score_matrix"]["viral"])
         else:
             merged.append(seg.copy())
 
     return merged
 
 
-# ---------------------------------------------------------
-# MAIN HIGHLIGHT ENGINE
-# ---------------------------------------------------------
 def extract_highlights(
     transcript: Dict[str, Any],
     max_clips: Optional[int] = None,
-    min_score: float = 1.0
+    min_score: float = 40.0
 ) -> List[Dict[str, Any]]:
     """
-    Converts transcript into ranked highlight clips.
-    Input:
-        transcript:
-            {
-                "segments": [...],
-                "text": "...",
-                "language": "en"
-            }
-    Output:
-        List of clip candidates sorted by score
+    Extracts high-performing, chronologically stable highlights from video transcripts.
     """
-
     try:
         segments = transcript.get("segments", [])
-
         if not segments:
-            raise PipelineError(
-                message="No transcript segments found",
-                stage="highlight_detection"
-            )
+            raise PipelineError(message="No transcript segments found", stage="highlight_detection")
 
-        scored_segments = []
+        candidates = []
 
-        # -------------------------------------------------
-        # SCORE EACH SEGMENT
-        # -------------------------------------------------
+        # Step 1: Initial pass to rank and evaluate independent track boundaries
         for seg in segments:
-            duration = seg["end"] - seg["start"]
+            start = float(seg["start"])
+            end = float(seg["end"])
+            duration = end - start
+            
+            if duration <= 0:
+                continue
 
-            score = _score_segment(seg["text"], duration)
+            metrics = _score_segment(seg["text"], duration)
 
-            if score >= min_score:
-                scored_segments.append({
-                    "start": seg["start"],
-                    "end": seg["end"],
+            if metrics["viral"] >= min_score:
+                candidates.append({
+                    "start": start,
+                    "end": end,
                     "text": seg["text"],
-                    "score": score,
-                    "duration": duration
+                    "score_matrix": metrics,
+                    "viral_scores": [metrics["viral"]] # Seed array for composite tracking
                 })
 
-        # -------------------------------------------------
-        # SORT BY VIRAL POTENTIAL
-        # -------------------------------------------------
-        scored_segments.sort(key=lambda x: x["score"], reverse=True)
+        if not candidates:
+            return []
 
-        # -------------------------------------------------
-        # LIMIT CLIPS
-        # -------------------------------------------------
-        limit = max_clips or MAX_CLIPS_PER_JOB
-        top_segments = scored_segments[:limit]
+        # Step 2: Merge overlapping timelines using chronological sequencing
+        merged_segments = _merge_segments(candidates)
 
-        # -------------------------------------------------
-        # MERGE CLOSE SEGMENTS (NARRATIVE CONTINUITY)
-        # -------------------------------------------------
-        merged = _merge_segments(top_segments)
-
-        # -------------------------------------------------
-        # FINAL NORMALIZATION
-        # -------------------------------------------------
+        # Step 3: Map properties back to schema definitions
         highlights = []
+        for seg in merged_segments:
+            avg_viral = sum(seg["viral_scores"]) / len(seg["viral_scores"])
+            duration = seg["end"] - seg["start"]
+            
+            # Recalculate context maps for merged text arrays
+            final_metrics = _score_segment(seg["text"], duration)
 
-        for seg in merged:
             highlights.append({
-                "start": round(seg["start"], 2),
-                "end": round(seg["end"], 2),
-                "score": seg.get("score", 0.0),
-                "text": seg["text"],
-                "duration": round(seg["end"] - seg["start"], 2)
+                "start_time_seconds": round(seg["start"], 2),
+                "end_time_seconds": round(seg["end"], 2),
+                "duration_seconds": round(duration, 2),
+                "title": f"Highlight Extraction ({int(seg['start'])}s - {int(seg['end'])}s)",
+                "text": seg["text"].strip(),
+                "viral_score": round(max(avg_viral, final_metrics["viral"]), 1),
+                "hook_score": round(final_metrics["hook"], 1),
+                "emotion_score": round(final_metrics["emotion"], 1),
+                "retention_score": round(final_metrics["retention"], 1),
+                "subtitle_density_pct": min(100, int(len(seg["text"].split()) * 1.2))
             })
 
-        return highlights
+        # Step 4: Sort descending by final viral potential and enforce allocation caps
+        highlights.sort(key=lambda x: x["viral_score"], reverse=True)
+        limit = max_clips or MAX_CLIPS_PER_JOB
+        
+        return highlights[:limit]
 
     except PipelineError:
         raise
-
     except Exception as e:
         raise PipelineError(
-            message=f"Highlight extraction failed: {str(e)}",
+            message=f"Highlight extraction cluster drop: {str(e)}",
             stage="highlight_detection"
         )
 
 
-# ---------------------------------------------------------
-# TIMED WINDOW HIGHLIGHTING (ALTERNATIVE STRATEGY)
-# ---------------------------------------------------------
 def sliding_window_highlights(
     transcript: Dict[str, Any],
-    window_size: float = 30.0,
-    step: float = 10.0
+    window_size: float = 45.0,
+    step: float = 15.0
 ) -> List[Dict[str, Any]]:
     """
-    Generates time-window based highlights.
-    Useful for podcasts / long-form interviews.
+    Generates time-window based highlights with built-in execution safeguards.
     """
-
     try:
         segments = transcript.get("segments", [])
-
         if not segments:
             return []
 
         results = []
+        max_time = max(float(seg["end"]) for seg in segments)
 
-        max_time = max(seg["end"] for seg in segments)
+        # Loop protection guard: Check step parameters to eliminate zero-division risks
+        if step <= 0:
+            step = 10.0
 
         t = 0.0
-
         while t < max_time:
-
+            current_window_end = t + window_size
+            
             window_segments = [
                 s for s in segments
-                if s["start"] >= t and s["start"] <= t + window_size
+                if float(s["start"]) >= t and float(s["start"]) <= current_window_end
             ]
 
             if window_segments:
-                combined_text = " ".join(s["text"] for s in window_segments)
-
-                score = _score_segment(combined_text, window_size)
+                combined_text = " ".join(s["text"].strip() for s in window_segments)
+                metrics = _score_segment(combined_text, window_size)
 
                 results.append({
-                    "start": round(t, 2),
-                    "end": round(t + window_size, 2),
-                    "score": score,
-                    "text": combined_text
+                    "start_time_seconds": round(t, 2),
+                    "end_time_seconds": round(current_window_end, 2),
+                    "duration_seconds": round(window_size, 2),
+                    "text": combined_text,
+                    "viral_score": metrics["viral"],
+                    "hook_score": metrics["hook"],
+                    "emotion_score": metrics["emotion"],
+                    "retention_score": metrics["retention"]
                 })
 
             t += step
 
-        results.sort(key=lambda x: x["score"], reverse=True)
-
+        results.sort(key=lambda x: x["viral_score"], reverse=True)
         return results
 
     except Exception as e:
         raise PipelineError(
-            message=f"Sliding window highlight failed: {str(e)}",
+            message=f"Sliding window pipeline crash: {str(e)}",
             stage="highlight_detection"
         )
