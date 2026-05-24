@@ -12,17 +12,25 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
+// Define strict typing for Next.js 16 async route parameters
+type RouteContext = {
+  params: Promise<{
+    provider: string;
+  }>;
+};
+
 export async function GET(
   request: NextRequest,
-  { params }: { params: { provider: string } }
+  context: RouteContext
 ) {
+  // Await the asynchronous params object before accessing values
+  const { provider } = await context.params;
+
   const searchParams = request.nextUrl.searchParams;
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const error = searchParams.get('error');
   const errorDescription = searchParams.get('error_description');
-
-  const provider = params.provider;
 
   try {
     // Handle OAuth errors
@@ -59,7 +67,7 @@ export async function GET(
     // TODO: Implement state validation with Redis or similar
     // const storedState = await getStoredState(state);
     // if (storedState !== state) {
-    //   throw new Error('Invalid state parameter');
+    //    throw new Error('Invalid state parameter');
     // }
 
     // Get user session
@@ -117,10 +125,10 @@ export async function GET(
         request.url
       )
     );
-  } catch (error) {
-    console.error(`OAuth callback error for ${provider}:`, error);
+  } catch (err) {
+    console.error(`OAuth callback error for ${provider}:`, err);
 
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+    const errorMessage = err instanceof Error ? err.message : 'Unknown error';
     return NextResponse.redirect(
       new URL(
         `/settings?error=${encodeURIComponent(errorMessage)}&provider=${provider}`,
