@@ -1,91 +1,173 @@
-/**
- * Hook for managing OAuth integrations
- */
+"use client";
 
-'use client';
+import { useState, useEffect, useCallback, useRef } from "react";
+import { createClient } from "@supabase/supabase-js";
+import type { OAuthIntegrationStatus } from "@/types/oauth";
 
-import { useState, useEffect, useCallback } from 'react';
-import { OAuthIntegrationStatus } from '@/types/oauth';
+// Native array matrix mapping valid platform channels
+export const OAUTH_PROVIDERS = ["tiktok", "youtube", "instagram", "facebook"] as const;
+export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 
-const OAUTH_PROVIDERS = ['tiktok', 'youtube', 'instagram', 'facebook'] as const;
+// Record structure maps execution states independently per provider block
+export type ProviderOperationState = Record<OAuthProvider, boolean>;
 
 export function useOAuthIntegration() {
-  const [statuses, setStatuses] = useState<Record<string, OAuthIntegrationStatus>>({});
-  const [isLoading, setIsLoading] = useState(true);
+  const [statuses, setStatuses] = useState<Record<OAuthProvider, OAuthIntegrationStatus>>({
+    tiktok: { isConnected: false, connectedSince: null, username: null, expiresInSeconds: null, isExpired: false },
+    youtube: { isConnected: false, connectedSince: null, username: null, expiresInSeconds: null, isExpired: false },
+    instagram: { isConnected: false, connectedSince: null, username: null, expiresInSeconds: null, isExpired: false },
+    facebook: { isConnected: false, connectedSince: null, username: null, expiresInSeconds: null, isExpired: false },
+  });
+
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch integration statuses
+  // Per-provider operational status grids prevent layout blocking across modules
+  const [actionLoading, setActionLoading] = useState<ProviderOperationState>({
+    tiktok: false,
+    youtube: false,
+    instagram: false,
+    facebook: false,
+  });
+
+  // Track the active component lifecycles via refs to completely cut off async state leakage on unmounts
+  const isMountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  /**
+   * Helper utility to safely scale mutation flags across isolated providers
+   */
+  const setProviderLoading = useCallback((provider: OAuthProvider, state: boolean) => {
+    setActionLoading((prev) => ({ ...prev, [provider]: state }));
+  }, []);
+
+  /**
+   * Pipeline Telemetry Audit Fetcher
+   */
   const fetchStatuses = useCallback(async () => {
+    if (!isMountedRef.current) return;
     setIsLoading(true);
     setError(null);
 
     try {
-      const response = await fetch('/api/auth/oauth/status');
+      const response = await fetch("/api/auth/oauth/status", {
+        method: "GET",
+        headers: { "Cache-Control": "no-cache" }
+      });
 
       if (!response.ok) {
-        throw new Error('Failed to fetch OAuth status');
+        const errorFrame = await response.json().catch(() => ({}));
+        throw new Error(errorFrame.message || `Status synchronization failed with code: ${response.status}`);
       }
 
       const data = await response.json();
-      setStatuses(data.integrations || {});
+      
+      if (isMountedRef.current && data.success) {
+        setStatuses(data.integrations);
+      }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unknown error';
+      if (!isMountedRef.current) return;
+      const message = err instanceof Error ? err.message : "An unexpected telemetry error occurred.";
       setError(message);
-      console.error('Failed to fetch OAuth statuses:', err);
+      console.error("[OAuth Integration Hook Status Failure]:", err);
     } finally {
-      setIsLoading(false);
+      if (isMountedRef.current) {
+        setIsLoading(false);
+      }
     }
   }, []);
 
-  // Initiate OAuth flow
-  const initiateOAuth = useCallback(async (provider: string) => {
+  /**
+   * Authenticated Authorization Handshake Intitator
+   */
+  const initiateOAuth = useCallback(async (provider: OAuthProvider) => {
+    if (!isMountedRef.current) return;
+    setProviderLoading(provider, true);
+    setError(null);
+
     try {
-      const response = await fetch('/api/auth/oauth/authorize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider }),
+      // Pull user identity safely down from cookie store session parameters out-of-band via lightweight supabase client
+      const supabase = createClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+      );
+      
+      const { data: { user }, error: sessionError } = await supabase.auth.getUser();
+      if (sessionError || !user?.id) {
+        throw new Error("Local session context verification failed. Access blocked.");
+      }
+
+      const response = await fetch("/api/auth/oauth/authorize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ 
+          provider: provider.toLowerCase(),
+          userId: user.id 
+        }),
       });
 
       if (!response.ok) {
-        throw new Error('Failed to initiate OAuth flow');
+        const errorFrame = await response.json().catch(() => ({}));
+        throw new Error(errorFrame.message || "Failed to acquire signed authorization targets.");
       }
 
-      const { url } = await response.json();
+      const data = await response.json();
 
-      // Redirect to OAuth provider
-      if (url) {
-        window.location.href = url;
+      // Trigger location redirection straight out to third party resource auth endpoints
+      if (data.url) {
+        window.location.href = data.url;
+      } else {
+        throw new Error("Ingestion node dropped valid authorization URL vectors.");
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unknown error';
+      if (!isMountedRef.current) return;
+      const message = err instanceof Error ? err.message : "Failed to safely mount authorization gate.";
       setError(message);
-      console.error('Failed to initiate OAuth:', err);
+      console.error(`[OAuth Integration Hook Initiation Error for ${provider}]:`, err);
+      setProviderLoading(provider, false); // Only kill loading on failure; success is handled by redirect
     }
-  }, []);
+  }, [setProviderLoading]);
 
-  // Disconnect OAuth integration
-  const disconnectOAuth = useCallback(async (provider: string) => {
+  /**
+   * Destructive Integration Disconnect Pipeline
+   */
+  const disconnectOAuth = useCallback(async (provider: OAuthProvider) => {
+    if (!isMountedRef.current) return;
+    setProviderLoading(provider, true);
+    setError(null);
+
     try {
-      const response = await fetch('/api/auth/oauth/disconnect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider }),
+      const response = await fetch("/api/auth/oauth/disconnect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: provider.toLowerCase() }),
       });
 
       if (!response.ok) {
-        throw new Error('Failed to disconnect');
+        const errorFrame = await response.json().catch(() => ({}));
+        throw new Error(errorFrame.message || `Disconnection rejected by target cluster endpoint.`);
       }
 
-      // Refetch statuses to update UI
+      // Synchronize database records back into UI layout loops
       await fetchStatuses();
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unknown error';
+      if (!isMountedRef.current) return;
+      const message = err instanceof Error ? err.message : "Purge transaction dropped mid-handshake.";
       setError(message);
-      console.error('Failed to disconnect OAuth:', err);
+      console.error(`[OAuth Integration Hook Disconnect Error for ${provider}]:`, err);
+    } finally {
+      if (isMountedRef.current) {
+        setProviderLoading(provider, false);
+      }
     }
-  }, [fetchStatuses]);
+  }, [fetchStatuses, setProviderLoading]);
 
-  // Fetch statuses on mount
+  // Synchronize status charts on mounting lifecycle ticks
   useEffect(() => {
     fetchStatuses();
   }, [fetchStatuses]);
@@ -93,6 +175,7 @@ export function useOAuthIntegration() {
   return {
     statuses,
     isLoading,
+    actionLoading, // Exposed to individually append loading states onto matching cards
     error,
     initiateOAuth,
     disconnectOAuth,
