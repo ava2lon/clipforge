@@ -6,8 +6,8 @@ from typing import Optional, Dict, Any
 # ---------------------------------------------------------
 class ClipBaseException(Exception):
     """
-    Root exception for entire ClipForge AI system.
-    All internal errors MUST inherit from this.
+    Root exception for the entire ClipForge AI system.
+    Provides complete structured context serialization for logging and API layers.
     """
 
     def __init__(
@@ -18,13 +18,37 @@ class ClipBaseException(Exception):
         details: Optional[Dict[str, Any]] = None,
         retryable: bool = False
     ):
+        # Initialize standard Exception class with a clean string representation
         super().__init__(message)
 
         self.message = message
         self.code = code
         self.status_code = status_code
-        self.details = details or {}
+        self.details = details if details is not None else {}
         self.retryable = retryable
+
+    def __str__(self) -> str:
+        """
+        CRITICAL FIX: Overridden to ensure all structured metadata is retained 
+        when exceptions are serialized by logs or message queues.
+        """
+        return (
+            f"[{self.code}] status_code={self.status_code} | "
+            f"message='{self.message}' | retryable={self.retryable} | details={self.details}"
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """
+        Transforms exception tracking metrics into a clean dictionary payload
+        compatible with your API schemas and outbound webhook events.
+        """
+        return {
+            "status": "error",
+            "code": self.code,
+            "message": self.message,
+            "details": self.details,
+            "retryable": self.retryable
+        }
 
 
 # ---------------------------------------------------------
@@ -32,7 +56,7 @@ class ClipBaseException(Exception):
 # ---------------------------------------------------------
 class ValidationError(ClipBaseException):
     """
-    Raised when input payload is invalid.
+    Raised when input payload validation checks fail.
     Maps to HTTP 400.
     """
 
@@ -51,28 +75,32 @@ class ValidationError(ClipBaseException):
 # ---------------------------------------------------------
 class AuthenticationError(ClipBaseException):
     """
-    Invalid API key / token / session.
+    Raised on invalid or missing credentials, tokens, or sessions.
+    Maps to HTTP 401.
     """
 
-    def __init__(self, message: str = "Authentication failed"):
+    def __init__(self, message: str = "Authentication failed", details: Optional[Dict[str, Any]] = None):
         super().__init__(
             message=message,
             code="AUTH_ERROR",
             status_code=401,
+            details=details,
             retryable=False
         )
 
 
 class AuthorizationError(ClipBaseException):
     """
-    User does not have access to resource.
+    Raised when an authenticated user lacks permissions for a target resource.
+    Maps to HTTP 403.
     """
 
-    def __init__(self, message: str = "Access denied"):
+    def __init__(self, message: str = "Access denied", details: Optional[Dict[str, Any]] = None):
         super().__init__(
             message=message,
             code="AUTHORIZATION_ERROR",
             status_code=403,
+            details=details,
             retryable=False
         )
 
@@ -82,8 +110,8 @@ class AuthorizationError(ClipBaseException):
 # ---------------------------------------------------------
 class PipelineError(ClipBaseException):
     """
-    Generic failure in AI/video pipeline.
-    Used across workers (CPU/GPU/render).
+    Generic failure in the AI or video generation pipelines.
+    Designed for safe contextual metadata mergers across distributed tasks.
     """
 
     def __init__(
@@ -93,54 +121,75 @@ class PipelineError(ClipBaseException):
         retryable: bool = True,
         details: Optional[Dict[str, Any]] = None
     ):
+        # CRITICAL FIX: Safe, non-destructive isolation dictionary initialization
+        merged_details = {"stage": stage}
+        if details:
+            merged_details.update(details)
+
         super().__init__(
             message=message,
             code="PIPELINE_ERROR",
             status_code=500,
-            details={
-                "stage": stage,
-                **(details or {})
-            },
+            details=merged_details,
             retryable=retryable
         )
 
 
 class TranscriptionError(PipelineError):
     """
-    Whisper / ASR failures.
+    Raised on underlying Faster-Whisper or ASR system execution failures.
     """
 
-    def __init__(self, message: str = "Transcription failed"):
+    def __init__(
+        self, 
+        message: str = "Transcription failed", 
+        retryable: bool = True, 
+        details: Optional[Dict[str, Any]] = None
+    ):
+        # CRITICAL FIX: Allow the retryable flag to be turned off for permanent failures
         super().__init__(
             message=message,
             stage="transcription",
-            retryable=True
+            retryable=retryable,
+            details=details
         )
 
 
 class VideoProcessingError(PipelineError):
     """
-    FFmpeg / MoviePy failures.
+    Raised when video slicing operations fail inside FFmpeg or backend layout utilities.
     """
 
-    def __init__(self, message: str = "Video processing failed"):
+    def __init__(
+        self, 
+        message: str = "Video processing failed", 
+        retryable: bool = True, 
+        details: Optional[Dict[str, Any]] = None
+    ):
         super().__init__(
             message=message,
             stage="video_processing",
-            retryable=True
+            retryable=retryable,
+            details=details
         )
 
 
 class HighlightDetectionError(PipelineError):
     """
-    AI scoring / segmentation failure.
+    Raised when virality scoring or timeline segmentation workflows crash.
     """
 
-    def __init__(self, message: str = "Highlight detection failed"):
+    def __init__(
+        self, 
+        message: str = "Highlight detection failed", 
+        retryable: bool = True, 
+        details: Optional[Dict[str, Any]] = None
+    ):
         super().__init__(
             message=message,
             stage="highlight_detection",
-            retryable=True
+            retryable=retryable,
+            details=details
         )
 
 
@@ -149,28 +198,30 @@ class HighlightDetectionError(PipelineError):
 # ---------------------------------------------------------
 class QueueError(ClipBaseException):
     """
-    Redis / broker failure.
+    Raised on failures within the Redis broker connection or messaging layers.
     """
 
-    def __init__(self, message: str = "Queue system error"):
+    def __init__(self, message: str = "Queue system error", details: Optional[Dict[str, Any]] = None):
         super().__init__(
             message=message,
             code="QUEUE_ERROR",
             status_code=503,
+            details=details,
             retryable=True
         )
 
 
 class StorageError(ClipBaseException):
     """
-    Object storage (S3 / R2 / GCS) failure.
+    Raised when operations fail inside object storage buckets (S3/R2/GCS).
     """
 
-    def __init__(self, message: str = "Storage operation failed"):
+    def __init__(self, message: str = "Storage operation failed", details: Optional[Dict[str, Any]] = None):
         super().__init__(
             message=message,
             code="STORAGE_ERROR",
             status_code=502,
+            details=details,
             retryable=True
         )
 
@@ -180,20 +231,26 @@ class StorageError(ClipBaseException):
 # ---------------------------------------------------------
 class ExternalServiceError(ClipBaseException):
     """
-    Third-party API failure (LLM, GPU server, etc.)
+    Raised on connection drops or error payloads from third-party APIs.
     """
 
     def __init__(
         self,
         message: str,
-        service: str = "unknown"
+        service: str = "unknown",
+        retryable: bool = True,
+        details: Optional[Dict[str, Any]] = None
     ):
+        merged_details = {"service": service}
+        if details:
+            merged_details.update(details)
+
         super().__init__(
             message=message,
             code="EXTERNAL_SERVICE_ERROR",
             status_code=502,
-            details={"service": service},
-            retryable=True
+            details=merged_details,
+            retryable=retryable
         )
 
 
@@ -202,14 +259,16 @@ class ExternalServiceError(ClipBaseException):
 # ---------------------------------------------------------
 class RateLimitError(ClipBaseException):
     """
-    Too many requests per user/API key.
+    Raised when request throughput limits are exceeded.
+    Maps to HTTP 429.
     """
 
-    def __init__(self, message: str = "Rate limit exceeded"):
+    def __init__(self, message: str = "Rate limit exceeded", details: Optional[Dict[str, Any]] = None):
         super().__init__(
             message=message,
             code="RATE_LIMIT",
             status_code=429,
+            details=details,
             retryable=True
         )
 
@@ -219,12 +278,12 @@ class RateLimitError(ClipBaseException):
 # ---------------------------------------------------------
 class JobNotFoundError(ClipBaseException):
     """
-    Job ID does not exist in distributed store.
+    Raised when a requested Job ID cannot be found within your Redis state store.
     """
 
     def __init__(self, job_id: str):
         super().__init__(
-            message=f"Job not found: {job_id}",
+            message=f"Job mapping coordinates match no records: '{job_id}'",
             code="JOB_NOT_FOUND",
             status_code=404,
             retryable=False,
@@ -234,14 +293,15 @@ class JobNotFoundError(ClipBaseException):
 
 class JobStateError(ClipBaseException):
     """
-    Invalid job state transition.
+    Raised when a task triggers an invalid or out-of-order state transition.
     """
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, details: Optional[Dict[str, Any]] = None):
         super().__init__(
             message=message,
             code="JOB_STATE_ERROR",
             status_code=409,
+            details=details,
             retryable=False
         )
 
@@ -251,13 +311,14 @@ class JobStateError(ClipBaseException):
 # ---------------------------------------------------------
 class InternalSystemError(ClipBaseException):
     """
-    Unexpected system crash or unknown failure.
+    Fallback catch-all exception for unhandled application errors or system crashes.
     """
 
-    def __init__(self, message: str = "Internal system error"):
+    def __init__(self, message: str = "Internal system error", details: Optional[Dict[str, Any]] = None):
         super().__init__(
             message=message,
             code="INTERNAL_ERROR",
             status_code=500,
+            details=details,
             retryable=False
         )
