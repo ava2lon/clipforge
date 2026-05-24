@@ -65,7 +65,10 @@ export function AuthCard({ mode }: AuthCardProps) {
       if (result && !result.success) {
         setErrorMessage(result.error || "Authentication lifecycle execution failed.");
       } else if (result && result.success) {
-        setSuccessMessage(result.message || "Action processed successfully.");
+        // Safe type-guard resolution to satisfy strict compiler checks
+        const fallbackMsg = "Action processed successfully.";
+        const displayMessage = result && "message" in result ? result.message : fallbackMsg;
+        setSuccessMessage(displayMessage);
       }
     });
   };
