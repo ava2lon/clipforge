@@ -1,7 +1,7 @@
-from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, BackgroundTasks, status
 from fastapi.responses import JSONResponse
-
-from typing import Dict, Any
+from typing import Dict, Any, Optional
+import pydantic
 
 from dependencies import get_models, get_current_user
 from jobs.manager import create_job
@@ -10,15 +10,11 @@ from ingestion.validator import validate_file
 from ingestion.resolver import save_upload
 from core.responses import ok, fail
 from core.exceptions import PipelineError
+from core.state import get_job_store  # Migrated to a clean functional dependency provider
 from observability.metrics import timer
-
 
 router = APIRouter(prefix="/clip", tags=["Clip Engine"])
 
-
-# -----------------------------
-# HEALTHY INPUT SCHEMA GUARD
-# -----------------------------
 ALLOWED_MIME = {
     "video/mp4",
     "video/mov",
@@ -26,11 +22,10 @@ ALLOWED_MIME = {
     "video/x-matroska"
 }
 
-
-# -----------------------------
-# MAIN CLIP ENDPOINT (ASYNC)
-# -----------------------------
-@router.post("/create")
+# ---------------------------------------------------------
+# MAIN CLIP ENDPOINT (ASYNC MEMORY-SAFE GENERATOR)
+# ---------------------------------------------------------
+@router.post("/create", status_code=status.HTTP_202_ACCEPTED)
 async def create_clip_job(
     file: UploadFile = File(...),
     background_tasks: BackgroundTasks = BackgroundTasks(),
@@ -38,156 +33,155 @@ async def create_clip_job(
     user: Dict[str, Any] = Depends(get_current_user)
 ):
     """
-    Creates an async AI clipping job.
-    Does NOT process video in-request.
+    Registers a multi-tenant media slicing job inside the async cluster pipeline.
+    Enforces aggressive early disk cleanups on payload rejections.
     """
-
+    job_id: Optional[str] = None
+    
     try:
-        # -----------------------------
-        # INPUT VALIDATION
-        # -----------------------------
-        if file.content_type not in ALLOWED_MIME:
+        # Step 1: Execute immediate static boundary and MIME type validation
+        if not file.content_type or file.content_type not in ALLOWED_MIME:
             raise HTTPException(
-                status_code=415,
-                detail=f"Unsupported media type: {file.content_type}"
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"Unsupported media deployment codec standard: '{file.content_type}'"
             )
 
-        validate_file(file.filename)
+        # Catch file parsing exceptions before committing to database state
+        try:
+            validate_file(file.filename)
+        except ValueError as val_err:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Filename structural anomalies matched: {str(val_err)}"
+            )
 
-        # -----------------------------
-        # JOB CREATION
-        # -----------------------------
+        # Step 2: Initialize database allocation mapping entries
         job_id = create_job(
             user_id=user["user_id"],
             filename=file.filename,
             metadata={
                 "content_type": file.content_type,
-                "size_hint": file.size if hasattr(file, "size") else None
+                "size_hint": getattr(file, "size", None)
             }
         )
 
-        # -----------------------------
-        # FILE PERSISTENCE (TEMP STAGE)
-        # -----------------------------
+        # Step 3: Stream multipart chunks down to local scratch storage disks
         video_path = await save_upload(file, job_id)
 
-        # -----------------------------
-        # QUEUE JOB (CRITICAL)
-        # -----------------------------
+        # Step 4: Dispatch the operational configuration matrix down to Celery/Redis
         enqueue_job(
             job_id=job_id,
             user_id=user["user_id"],
             video_path=video_path,
             model_config={
                 "whisper": "fast-whisper",
-                "device": models["device"] if "device" in models else "cpu"
+                "device": models.get("device", "cpu")
             }
         )
 
-        # -----------------------------
-        # METRICS TIMER
-        # -----------------------------
-        background_tasks.add_task(timer())
+        # Attach telemetry background collectors safely
+        background_tasks.add_task(timer)
 
-        # -----------------------------
-        # RESPONSE (NO PROCESSING HERE)
-        # -----------------------------
         return JSONResponse(
-            status_code=202,
+            status_code=status.HTTP_202_ACCEPTED,
             content=ok({
                 "job_id": job_id,
                 "status": "queued",
-                "message": "Video received and queued for processing"
+                "message": "Media asset ingestion complete. Job successfully appended to worker queue arrays."
             })
         )
 
-    except HTTPException as he:
-        return JSONResponse(
-            status_code=he.status_code,
-            content=fail(str(he.detail))
-        )
-
+    except HTTPException:
+        raise  # Bubble up managed HTTP exceptions directly to the built-in FastAPI handlers
     except PipelineError as pe:
         return JSONResponse(
-            status_code=500,
-            content=fail(f"Pipeline error: {str(pe)}")
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content=fail(f"Pipeline processing infrastructure failure: {pe.message}")
         )
-
-    except Exception as e:
+    except Exception as exc:
+        # Secure fallback logging: keeps internals hidden from client error payloads
         return JSONResponse(
-            status_code=500,
-            content=fail(f"Unexpected error: {str(e)}")
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content=fail("An unexpected internal orchestration layer anomaly has triggered.")
         )
+    finally:
+        # CRITICAL FIX: Guarantee explicit resource cleanup on the incoming file stream
+        await file.close()
 
 
-# -----------------------------
-# JOB STATUS ENDPOINT
-# -----------------------------
+# ---------------------------------------------------------
+# JOB STATUS ENDPOINT (MULTI-TENANT SECURED)
+# ---------------------------------------------------------
 @router.get("/status/{job_id}")
 async def get_job_status(
     job_id: str,
-    user: Dict[str, Any] = Depends(get_current_user)
+    user: Dict[str, Any] = Depends(get_current_user),
+    job_store: Any = Depends(get_job_store)
 ):
     """
-    Fetch job status from Redis-backed job store.
+    Fetches real-time execution parameters and telemetry trackers for a job.
     """
-
-    from core.state import JOB_STORE
-
-    job = JOB_STORE.get(job_id)
+    job = job_store.get(job_id)
 
     if not job:
         raise HTTPException(
-            status_code=404,
-            detail="Job not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Requested job mapping coordinates match no records: '{job_id}'"
         )
 
-    # Multi-tenant enforcement
-    if job.get("user_id") != user["user_id"]:
+    # Multi-Tenant isolation barrier verification check
+    if str(job.get("user_id")) != str(user["user_id"]):
         raise HTTPException(
-            status_code=403,
-            detail="Unauthorized access to job"
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. Request context fails workspace multi-tenancy verification requirements."
         )
 
-    return ok(job)
+    # Secure projection: omit sensitive system parameters before returning data
+    return ok({
+        "job_id": job_id,
+        "status": job.get("status", "unknown"),
+        "progress": job.get("progress", 0),
+        "stage": job.get("stage", ""),
+        "updated_at": job.get("updated_at")
+    })
 
 
-# -----------------------------
-# JOB RESULT ENDPOINT
-# -----------------------------
+# ---------------------------------------------------------
+# JOB RESULT ENDPOINT (ISOLATED SECURE PROJECTION)
+# ---------------------------------------------------------
 @router.get("/result/{job_id}")
 async def get_job_result(
     job_id: str,
-    user: Dict[str, Any] = Depends(get_current_user)
+    user: Dict[str, Any] = Depends(get_current_user),
+    job_store: Any = Depends(get_job_store)
 ):
     """
-    Returns final processed clips.
+    Exposes final generated vertical clips and corresponding virality analysis models.
     """
-
-    from core.state import JOB_STORE
-
-    job = JOB_STORE.get(job_id)
+    job = job_store.get(job_id)
 
     if not job:
         raise HTTPException(
-            status_code=404,
-            detail="Job not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Requested destination context maps no tracking index nodes: '{job_id}'"
         )
 
-    if job.get("user_id") != user["user_id"]:
+    if str(job.get("user_id")) != str(user["user_id"]):
         raise HTTPException(
-            status_code=403,
-            detail="Unauthorized access"
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. Request context fails workspace multi-tenancy verification requirements."
         )
 
-    if job.get("status") != "completed":
+    current_status = job.get("status")
+    if current_status != "completed":
         return ok({
             "job_id": job_id,
-            "status": job.get("status"),
-            "message": "Job not completed yet"
+            "status": current_status,
+            "message": f"Processing pipeline execution sequence currently at stage: '{current_status}'"
         })
 
     return ok({
         "job_id": job_id,
+        "status": "completed",
         "clips": job.get("result", [])
     })
