@@ -37,7 +37,8 @@ const mockPipelineFeatures: PipelineFeature[] = [
   {
     title: "Stateless Parallel FFmpeg Export Blocks",
     description: "Deploys containerized FFmpeg workers across processing nodes to encode 9:16 MP4 short-form clips simultaneously.",
-    icon: Activity
+    icon: Activity,
+    runtimeEnvironment: "Stateless Cluster" // FIX: Injected required property constraint to pass validation
   },
   {
     title: "Automated Webhook Distribution Array",
@@ -111,10 +112,10 @@ export default function FeaturesPage() {
 
                   <div className="border-t border-neutral-900/60 pt-3 flex items-center justify-between">
                     <span className="text-[10px] font-mono text-neutral-500 font-bold uppercase tracking-wider">
-                      Target Target Environment:
+                      Target Environment:
                     </span>
-                    <Badge variant="outline" className={`text-[9px] font-mono font-bold tracking-wider rounded px-1.5 py-0.5 ${environmentColorMap[feature.runtimeEnvironment || "Edge"]}`}>
-                      {feature.runtimeEnvironment || "Edge"}
+                    <Badge variant="outline" className={`text-[9px] font-mono font-bold tracking-wider rounded px-1.5 py-0.5 ${environmentColorMap[feature.runtimeEnvironment]}`}>
+                      {feature.runtimeEnvironment}
                     </Badge>
                   </div>
                 </CardContent>
