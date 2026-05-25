@@ -1,16 +1,16 @@
 "use client";
 
-import { createBrowserClient, type SupabaseClient } from "@supabase/ssr";
+import { createBrowserClient } from "@supabase/ssr";
+import { type SupabaseClient } from "@supabase/supabase-js"; // FIX: Routed type declaration from core JS library
 
-// Private variable to hold the singleton instance across client re-renders
+// Private block caching the singleton instance across browser context frames
 let supabaseBrowserInstance: SupabaseClient | null = null;
 
 /**
- * Returns a cached singleton instance of the Supabase Client for client-side operations.
- * Safely prevents duplicate connection initializations during component re-renders.
+ * Generates and caches a singleton Supabase Client context instance for client-side processing.
+ * Prevents execution leaks and multi-instantiation cycles during fast UI re-renders.
  */
 export function getSupabaseBrowserClient(): SupabaseClient {
-  // If the instance already exists, return it immediately instead of instantiating a new one
   if (supabaseBrowserInstance) {
     return supabaseBrowserInstance;
   }
@@ -18,21 +18,17 @@ export function getSupabaseBrowserClient(): SupabaseClient {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  // Runtime Assertions: Fail fast if environment configurations are missing from the client build
   if (!supabaseUrl || !supabaseAnonKey) {
     throw new Error(
-      "[Supabase Browser Client Error]: Missing target credentials. Ensure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are injected into your environment variables mapping."
+      "[Supabase Driver Fault]: Crucial pipeline environment config variables (NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY) are missing."
     );
   }
 
-  // Initialize the singleton instance exactly once
-  supabaseBrowserInstance = createBrowserClient(supabaseUrl, supabaseAnonKey, {
-    auth: {
-      persistSession: true, // Guarantees auth tokens are cached in localStorage/cookies automatically
-      autoRefreshToken: true, // Allows the client to handle background token refreshes seamlessly
-      detectSessionInUrl: true, // Vital for catching incoming hash tokens during OAuth callback redirects
-    },
-  });
+  // Instantiate client boundary using mapped environment vectors
+  supabaseBrowserInstance = createBrowserClient(supabaseUrl, supabaseAnonKey);
 
   return supabaseBrowserInstance;
 }
+
+// Alternative alias matching generic import patterns downstream if needed
+export const supabaseClient = (): SupabaseClient => getSupabaseBrowserClient();
