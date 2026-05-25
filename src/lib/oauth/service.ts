@@ -21,7 +21,6 @@ export interface TokenExchangeOptions {
 export class OAuthService {
   /**
    * Generates a fully qualified provider authorization URI string.
-   * Matches the unified options block structure expected by the API router.
    */
   static generateAuthorizationUrl(options: AuthorizationUrlOptions): string {
     const { provider, state, codeChallenge, redirectUri } = options;
@@ -43,7 +42,6 @@ export class OAuthService {
       state: state,
     });
 
-    // Provider-specific protocol additions
     if (provider.toLowerCase() === "google") {
       params.append("scope", "openid email profile");
       params.append("code_challenge", codeChallenge);
@@ -58,7 +56,7 @@ export class OAuthService {
   }
 
   /**
-   * Exchanges an incoming authorization code hook for provider tokens.
+   * Structural Object Parameter Token Exchange Pipeline Method.
    */
   static async exchangeCodeForTokens(options: TokenExchangeOptions): Promise<any> {
     const { provider, code, codeVerifier, redirectUri } = options;
@@ -97,6 +95,53 @@ export class OAuthService {
     if (!response.ok) {
       const errorPayload = await response.text();
       throw new Error(`OAuth provider token exchange pipeline failure: ${errorPayload}`);
+    }
+
+    return response.json();
+  }
+
+  /**
+   * FIX WRAPPER: Positional parameter alias required by your callback endpoint.
+   * Maps legacy (provider, code) structures cleanly into structural engines.
+   */
+  static async exchangeCodeForToken(provider: string, code: string): Promise<{ accessToken: string; [key: string]: any }> {
+    const rawTokens = await this.exchangeCodeForTokens({
+      provider,
+      code,
+      codeVerifier: "", // Fallback empty context flag for callback routes
+    });
+
+    // Normalize output variant keys to resolve type error bounds (GitHub returns access_token, Google returns access_token)
+    return {
+      ...rawTokens,
+      accessToken: rawTokens.access_token || rawTokens.accessToken,
+    };
+  }
+
+  /**
+   * FIX ADDITION: Resolves missing profile processing loop inside the callback router.
+   */
+  static async getUserInfo(provider: string, accessToken: string): Promise<any> {
+    const profileUrls: Record<string, string> = {
+      google: "https://www.googleapis.com/oauth2/v3/userinfo",
+      github: "https://api.github.com/user",
+    };
+
+    const targetUrl = profileUrls[provider.toLowerCase()];
+    if (!targetUrl) {
+      throw new Error(`Unsupported profile extraction destination: '${provider}'`);
+    }
+
+    const response = await fetch(targetUrl, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+    });
+
+    if (!response.ok) {
+      const errorPayload = await response.text();
+      throw new Error(`Failed to extract OAuth profile telemetry matrices: ${errorPayload}`);
     }
 
     return response.json();
