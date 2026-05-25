@@ -1,246 +1,261 @@
 import os
-import time
+import mimetypes
+import logging
+import asyncio
 import uuid
-from typing import Dict, Any, Optional
+from pathlib import Path
+from typing import Dict, Any, List, Optional
+import httpx
 
-from core.exceptions import PipelineError
+from backend.core.exceptions import PipelineError
 
-
-# ---------------------------------------------------------
-# OPTIONAL S3 COMPATIBILITY LAYER
-# ---------------------------------------------------------
-try:
-    import boto3
-    from botocore.config import Config
-
-    AWS_ACCESS_KEY = os.getenv("AWS_ACCESS_KEY_ID")
-    AWS_SECRET_KEY = os.getenv("AWS_SECRET_ACCESS_KEY")
-    AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
-    S3_BUCKET = os.getenv("S3_BUCKET")
-
-    s3_client = boto3.client(
-        "s3",
-        aws_access_key_id=AWS_ACCESS_KEY,
-        aws_secret_access_key=AWS_SECRET_KEY,
-        region_name=AWS_REGION,
-        config=Config(
-            retries={"max_attempts": 3, "mode": "standard"}
-        )
-    )
-
-    S3_AVAILABLE = all([AWS_ACCESS_KEY, AWS_SECRET_KEY, S3_BUCKET])
-
-except Exception:
-    s3_client = None
-    S3_AVAILABLE = False
+logger = logging.getLogger("clipforge.services.supabase_uploader")
 
 
-# ---------------------------------------------------------
-# MIME TYPE MAPPING
-# ---------------------------------------------------------
-MIME_MAP = {
-    ".mp4": "video/mp4",
-    ".wav": "audio/wav",
-    ".mp3": "audio/mpeg",
-    ".srt": "text/plain",
-    ".json": "application/json"
-}
-
-
-# ---------------------------------------------------------
-# GENERATE OBJECT KEY
-# ---------------------------------------------------------
-def _generate_key(file_path: str, prefix: str = "clips") -> str:
+# =========================================================
+# CONFIGURATION PROVISIONING DRIVERS
+# =========================================================
+def _get_storage_credentials() -> Dict[str, Any]:
     """
-    Creates deterministic cloud storage key.
+    Dynamically loads Supabase storage credentials from environment blocks.
     """
+    return {
+        "supabase_url": os.getenv("SUPABASE_URL"),  # e.g., https://xyz.supabase.co
+        "supabase_key": os.getenv("SUPABASE_SERVICE_ROLE_KEY"),  # Use Service Role for backend bypass
+        "bucket_name": os.getenv("SUPABASE_STORAGE_BUCKET", "clips"),
+    }
 
-    ext = os.path.splitext(file_path)[1]
+
+def is_supabase_enabled() -> bool:
+    """Evaluates Supabase storage driver readiness states dynamically."""
+    creds = _get_storage_credentials()
+    return all([creds["supabase_url"], creds["supabase_key"], creds["bucket_name"]])
+
+
+# =========================================================
+# UTILITY FILTERS & METADATA BUILDERS
+# =========================================================
+def _generate_key(file_path: str, prefix: str = "") -> str:
+    """Generates unique, clean destination object paths for Supabase storage."""
+    ext = Path(file_path).suffix.lower() or ".mp4"
     filename = f"{uuid.uuid4()}{ext}"
+    clean_prefix = str(prefix).strip().strip("/")
+    return f"{clean_prefix}/{filename}" if clean_prefix else filename
 
-    return f"{prefix}/{filename}"
 
-
-# ---------------------------------------------------------
-# GET MIME TYPE
-# ---------------------------------------------------------
 def _get_mime_type(file_path: str) -> str:
-    ext = os.path.splitext(file_path)[1].lower()
-    return MIME_MAP.get(ext, "application/octet-stream")
+    """Resolves reliable mime types using OS definitions with a fallback default."""
+    mime, _ = mimetypes.guess_type(file_path)
+    return mime or "application/octet-stream"
 
 
-# ---------------------------------------------------------
-# VALIDATION
-# ---------------------------------------------------------
-def _validate_file(file_path: str) -> None:
-    if not file_path or not os.path.exists(file_path):
-        raise PipelineError(
-            message="File does not exist for upload",
-            stage="upload"
-        )
+def _validate_file(file_path: str) -> Path:
+    if not file_path:
+        raise PipelineError("Target upload path reference source string cannot be null.", stage="upload")
+    target = Path(file_path)
+    if not target.exists() or not target.is_file():
+        raise PipelineError(f"Target asset missing from disk partition: {file_path}", stage="upload")
+    return target
 
 
-# ---------------------------------------------------------
-# CORE UPLOAD FUNCTION
-# ---------------------------------------------------------
-def upload_file(
+# =========================================================
+# ASYNC SINGLE FILE STORAGE DISPATCHER
+# =========================================================
+async def upload_file(
     file_path: str,
     prefix: str = "clips",
     retries: int = 3
 ) -> Dict[str, Any]:
     """
-    Uploads file to S3 (or fallback local mode).
-    Returns:
-        {
-            "url": str,
-            "key": str,
-            "provider": "s3|local"
-        }
+    Asynchronously uploads an asset to Supabase Storage using non-blocking HTTP requests.
+    Safely drops into local storage bypass modes if credentials are not configured.
     """
-
     try:
-        _validate_file(file_path)
-
-        file_size = os.path.getsize(file_path)
+        source_path = _validate_file(file_path)
+        file_size = source_path.stat().st_size
         mime_type = _get_mime_type(file_path)
-
         key = _generate_key(file_path, prefix)
+        
+        creds = _get_storage_credentials()
 
-        # -------------------------------------------------
-        # S3 MODE (PRODUCTION)
-        # -------------------------------------------------
-        if S3_AVAILABLE:
-
-            for attempt in range(retries):
-
-                try:
-                    with open(file_path, "rb") as f:
-
-                        s3_client.upload_fileobj(
-                            f,
-                            S3_BUCKET,
-                            key,
-                            ExtraArgs={
-                                "ContentType": mime_type,
-                                "ACL": "public-read"
-                            }
-                        )
-
-                    url = f"https://{S3_BUCKET}.s3.amazonaws.com/{key}"
-
-                    return {
-                        "url": url,
-                        "key": key,
-                        "provider": "s3",
-                        "size_bytes": file_size
-                    }
-
-                except Exception:
-                    time.sleep(2 ** attempt)
-
-            raise PipelineError(
-                message="S3 upload failed after retries",
-                stage="upload"
-            )
-
-        # -------------------------------------------------
-        # LOCAL FALLBACK MODE (HF SPACES)
-        # -------------------------------------------------
-        else:
-            return {
-                "url": f"local://{file_path}",
-                "key": key,
-                "provider": "local",
-                "size_bytes": file_size
+        if is_supabase_enabled():
+            logger.info(f"Initializing asynchronous Supabase upload stream: {source_path.name}")
+            
+            # Base URLs for Supabase Storage API
+            base_url = creds["supabase_url"].rstrip("/")
+            bucket = creds["bucket_name"]
+            
+            # Target endpoint format: /storage/v1/object/bucket/v1/path/to/file.ext
+            upload_url = f"{base_url}/storage/v1/object/{bucket}/{key}"
+            
+            headers = {
+                "Authorization": f"Bearer {creds['supabase_key']}",
+                "ApiKey": creds["supabase_key"],
+                "Content-Type": mime_type
             }
 
+            # HTTPX Client with explicit timeout limits
+            timeout = httpx.Timeout(60.0, connect=10.0)
+            
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                attempt = 0
+                while attempt < retries:
+                    try:
+                        with open(source_path, "rb") as file_stream:
+                            response = await client.post(
+                                upload_url,
+                                headers=headers,
+                                content=file_stream
+                            )
+                        
+                        # Handle collision or replacement rules if needed (Supabase returns 200 on success)
+                        if response.status_code == 200:
+                            break
+                        else:
+                            raise httpx.HTTPStatusError(
+                                f"Supabase server responded with status {response.status_code}: {response.text}",
+                                request=response.request,
+                                response=response
+                            )
+                    except (httpx.HTTPError, httpx.TimeoutException) as err:
+                        attempt += 1
+                        if attempt >= retries:
+                            raise err
+                        await asyncio.sleep(2 ** attempt)
+
+            # Construct the public URL (assumes public bucket permissions layout)
+            public_url = f"{base_url}/storage/v1/object/public/{bucket}/{key}"
+            
+            return {
+                "url": public_url,
+                "key": key,
+                "provider": "supabase",
+                "size_bytes": file_size,
+                "mime_type": mime_type
+            }
+
+        else:
+            logger.warning(f"Supabase credentials absent. Storing asset locally: {file_path}")
+            return {
+                "url": f"local://{source_path.resolve().as_posix()}",
+                "key": key,
+                "provider": "local",
+                "size_bytes": file_size,
+                "mime_type": mime_type
+            }
+
+    except httpx.HTTPStatusError as status_err:
+        logger.error(f"Supabase API status fault: {str(status_err)}")
+        raise PipelineError(f"Supabase storage target failure: {str(status_err)}", stage="upload")
     except PipelineError:
         raise
-
-    except Exception as e:
-        raise PipelineError(
-            message=f"Upload failed: {str(e)}",
-            stage="upload"
-        )
+    except Exception as exc:
+        logger.critical(f"Unmanaged error within upload processing task: {str(exc)}", exc_info=True)
+        raise PipelineError(f"Upload driver processing failure: {str(exc)}", stage="upload")
 
 
-# ---------------------------------------------------------
-# BATCH UPLOAD ENGINE
-# ---------------------------------------------------------
-def upload_batch(
-    files: list,
+# =========================================================
+# HIGH-CONCURRENCY BATCH STORAGE ENGINE
+# =========================================================
+async def upload_batch(
+    files: List[Dict[str, Any]],
     prefix: str = "clips"
-) -> list:
+) -> List[Dict[str, Any]]:
     """
-    Uploads multiple files concurrently (logical batching).
+    Concurrently runs multiple asset uploads using bounded async task groups.
     """
+    if not files:
+        return []
 
-    results = []
-
-    for f in files:
-
-        file_path = f.get("path") or f.get("encoded_path") or f.get("render_path")
-
-        result = upload_file(
-            file_path=file_path,
+    async def _worker_wrapper(file_item: Dict[str, Any]) -> Dict[str, Any]:
+        path_key = file_item.get("path") or file_item.get("encoded_path") or file_item.get("render_path")
+        
+        result = await upload_file(
+            file_path=path_key,
             prefix=prefix
         )
-
-        results.append({
+        return {
             **result,
-            "original": file_path,
-            "meta": f
-        })
+            "original": path_key,
+            "meta": file_item
+        }
 
-    return results
+    logger.info(f"Orchestrating concurrent upload execution queues for {len(files)} files.")
+    
+    tasks = [_worker_wrapper(f) for f in files]
+    results = await asyncio.gather(*tasks, return_exceptions=False)
+    
+    return list(results)
 
 
-# ---------------------------------------------------------
-# DELETE FROM S3 (OPTIONAL CLEANUP)
-# ---------------------------------------------------------
-def delete_remote(key: str) -> bool:
-    """
-    Deletes file from S3 bucket.
-    """
+# =========================================================
+# REMOTE STORAGE CLEANUP HOOKS
+# =========================================================
+async def delete_remote(key: str) -> bool:
+    """Asynchronously deletes an asset from the remote Supabase bucket."""
+    if not key or not is_supabase_enabled():
+        return False
+
+    creds = _get_storage_credentials()
+    base_url = creds["supabase_url"].rstrip("/")
+    bucket = creds["bucket_name"]
+    delete_url = f"{base_url}/storage/v1/object/{bucket}"
+    
+    headers = {
+        "Authorization": f"Bearer {creds['supabase_key']}",
+        "ApiKey": creds["supabase_key"],
+        "Content-Type": "application/json"
+    }
 
     try:
-        if not S3_AVAILABLE:
-            return False
-
-        s3_client.delete_object(
-            Bucket=S3_BUCKET,
-            Key=key
-        )
-
-        return True
-
-    except Exception:
+        async with httpx.AsyncClient() as client:
+            # Supabase delete API takes a payload containing an array of prefixes/prefixes
+            response = await client.request(
+                "DELETE",
+                delete_url,
+                headers=headers,
+                json={"prefixes": [key]}
+            )
+            return response.status_code == 200
+    except Exception as exc:
+        logger.warning(f"Soft warning: failed to delete cloud asset '{key}': {str(exc)}")
         return False
 
 
-# ---------------------------------------------------------
-# GENERATE SIGNED URL (FUTURE PRO FEATURE)
-# ---------------------------------------------------------
-def generate_signed_url(
+# =========================================================
+# ASYNC PRESIGNED URL GENERATION
+# =========================================================
+async def generate_signed_url(
     key: str,
     expires_in: int = 3600
 ) -> Optional[str]:
-    """
-    Generates temporary access URL for private files.
-    """
+    """Generates a temporary presigned read URL for private Supabase assets."""
+    if not key or not is_supabase_enabled():
+        return None
+
+    creds = _get_storage_credentials()
+    base_url = creds["supabase_url"].rstrip("/")
+    bucket = creds["bucket_name"]
+    sign_url = f"{base_url}/storage/v1/object/sign/{bucket}/{key}"
+    
+    headers = {
+        "Authorization": f"Bearer {creds['supabase_key']}",
+        "ApiKey": creds["supabase_key"],
+        "Content-Type": "application/json"
+    }
 
     try:
-        if not S3_AVAILABLE:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                sign_url,
+                headers=headers,
+                json={"expiresIn": expires_in}
+            )
+            if response.status_code == 200:
+                # Return path suffix resolved by Supabase API
+                signed_path = response.json().get("signedURL")
+                return f"{base_url}{signed_path}"
             return None
-
-        return s3_client.generate_presigned_url(
-            "get_object",
-            Params={
-                "Bucket": S3_BUCKET,
-                "Key": key
-            },
-            ExpiresIn=expires_in
-        )
-
-    except Exception:
+    except Exception as exc:
+        logger.error(f"Failed to compile temporary presigned access path for key '{key}': {str(exc)}")
         return None
