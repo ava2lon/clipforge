@@ -21,7 +21,7 @@ const Separator = React.forwardRef<
         orientation === "horizontal" ? "h-px w-full" : "h-full w-px",
         className
       )}
-      ...props
+      {...props} // FIX: Wrapped the rest spread safely inside JSX evaluation markers
     />
   )
 );
