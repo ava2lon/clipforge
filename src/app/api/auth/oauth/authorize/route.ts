@@ -73,13 +73,14 @@ export async function POST(request: NextRequest) {
     // Commit payload transactional save block
     await redis.setex(cacheKey, 600, JSON.stringify(cachePayload));
 
-    // Generate fully configured authorization redirect URL string with active query params
-    const authUrl = OAuthService.generateAuthorizationUrl({
-      provider: normalizedProvider,
-      state,
-      codeChallenge,
-      codeChallengeMethod: "S256"
-    });
+    // IN: src/app/api/auth/oauth/authorize/route.ts
+
+const authUrl = OAuthService.generateAuthorizationUrl({
+  provider: normalizedProvider,
+  state,
+  codeChallenge,
+  // REMOVED: codeChallengeMethod: "S256"
+});
 
     // Return production response frame back to client container
     // FIX: Encapsulated response configuration parameters within a unified options dictionary object block
