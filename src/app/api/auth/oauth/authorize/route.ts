@@ -43,9 +43,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const normalizedProvider = provider.toLowerCase();
+
     // Verify system support vectors before executing transactional logic
     const supportedProviders = ["tiktok", "youtube", "instagram", "facebook"];
-    if (!supportedProviders.includes(provider.toLowerCase())) {
+    if (!supportedProviders.includes(normalizedProvider)) {
       return NextResponse.json(
         { 
           error: "Unprocessable Entity", 
@@ -63,7 +65,7 @@ export async function POST(request: NextRequest) {
     // Save contextual operational states down into Redis cache block with a 10-minute TTL expiry profile
     const cacheKey = `oauth:state:${state}`;
     const cachePayload = {
-      provider: provider.toLowerCase(),
+      provider: normalizedProvider,
       userId,
       codeVerifier, // Retrieved later inside the dynamic callback route to finalize the exchange handshake
     };
@@ -73,24 +75,27 @@ export async function POST(request: NextRequest) {
 
     // Generate fully configured authorization redirect URL string with active query params
     const authUrl = OAuthService.generateAuthorizationUrl({
-      provider: provider.toLowerCase(),
+      provider: normalizedProvider,
       state,
       codeChallenge,
       codeChallengeMethod: "S256"
     });
 
     // Return production response frame back to client container
+    // FIX: Encapsulated response configuration parameters within a unified options dictionary object block
     return NextResponse.json(
       {
         success: true,
         url: authUrl,
         state, // Returned for localized reference verification matches if client runs supplementary hooks
       },
-      { status: 200 }
+      { 
+        status: 200,
         headers: {
           "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
           "Pragma": "no-cache",
         }
+      }
     );
 
   } catch (error) {
