@@ -1,105 +1,126 @@
 import os
 import time
-from typing import Optional, Dict, Any
+import logging
+import asyncio
+from typing import Optional, Dict, Any, List
+import httpx
 
-from core.exceptions import PipelineError
+from backend.core.exceptions import PipelineError
 
-
-# ---------------------------------------------------------
-# OPTIONAL S3 COMPATIBILITY LAYER
-# ---------------------------------------------------------
-try:
-    import boto3
-    from botocore.config import Config
-
-    AWS_ACCESS_KEY = os.getenv("AWS_ACCESS_KEY_ID")
-    AWS_SECRET_KEY = os.getenv("AWS_SECRET_ACCESS_KEY")
-    AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
-    S3_BUCKET = os.getenv("S3_BUCKET")
-
-    s3_client = boto3.client(
-        "s3",
-        aws_access_key_id=AWS_ACCESS_KEY,
-        aws_secret_access_key=AWS_SECRET_KEY,
-        region_name=AWS_REGION,
-        config=Config(
-            retries={"max_attempts": 3, "mode": "standard"}
-        )
-    )
-
-    S3_AVAILABLE = all([AWS_ACCESS_KEY, AWS_SECRET_KEY, S3_BUCKET])
-
-except Exception:
-    s3_client = None
-    S3_AVAILABLE = False
+logger = logging.getLogger("clipforge.services.storage_presigned")
 
 
-# ---------------------------------------------------------
+# =========================================================
+# CONFIGURATION PROVISIONING DRIVERS
+# =========================================================
+def _get_storage_credentials() -> Dict[str, Any]:
+    """
+    Dynamically loads Supabase storage credentials from environment blocks.
+    Prevents stale config locks caused by fixed import-time evaluations.
+    """
+    return {
+        "supabase_url": os.getenv("SUPABASE_URL"),  # e.g., https://xyz.supabase.co
+        "supabase_key": os.getenv("SUPABASE_SERVICE_ROLE_KEY"),  # Required for signing operations
+        "bucket_name": os.getenv("SUPABASE_STORAGE_BUCKET", "clips"),
+    }
+
+
+def is_supabase_enabled() -> bool:
+    """Evaluates Supabase storage driver readiness states dynamically."""
+    creds = _get_storage_credentials()
+    return all([creds["supabase_url"], creds["supabase_key"], creds["bucket_name"]])
+
+
+# =========================================================
 # VALIDATION
-# ---------------------------------------------------------
+# =========================================================
 def _validate_inputs(key: str) -> None:
     if not key or not isinstance(key, str):
         raise PipelineError(
-            message="Invalid storage key for presigned URL",
+            message="Invalid storage key for presigned URL generation context",
             stage="presigned"
         )
 
 
-# ---------------------------------------------------------
-# GENERATE PRESIGNED URL
-# ---------------------------------------------------------
-def generate_presigned_url(
+# =========================================================
+# GENERATE PRESIGNED URL (ASYNC GATEWAY)
+# =========================================================
+async def generate_presigned_url(
     key: str,
     expires_in: int = 3600,
-    method: str = "get_object"
+    client: Optional[httpx.AsyncClient] = None
 ) -> Optional[Dict[str, Any]]:
     """
-    Generates a secure temporary URL for private media access.
-    Args:
-        key (str): S3 object key
-        expires_in (int): Time-to-live in seconds
-        method (str): S3 method (default: get_object)
+    Asynchronously generates a secure temporary URL for private asset access via Supabase.
+    
     Returns:
         {
             "url": str,
             "expires_in": int,
             "expires_at": float,
-            "provider": "s3"
+            "provider": "supabase",
+            "key": str
         }
     """
-
     try:
         _validate_inputs(key)
+        creds = _get_storage_credentials()
 
         # -------------------------------------------------
-        # S3 MODE (PRODUCTION)
+        # SUPABASE MODE (PRODUCTION)
         # -------------------------------------------------
-        if S3_AVAILABLE:
-
-            url = s3_client.generate_presigned_url(
-                ClientMethod=method,
-                Params={
-                    "Bucket": S3_BUCKET,
-                    "Key": key
-                },
-                ExpiresIn=expires_in
-            )
-
-            return {
-                "url": url,
-                "expires_in": expires_in,
-                "expires_at": time.time() + expires_in,
-                "provider": "s3",
-                "key": key
+        if is_supabase_enabled():
+            base_url = creds["supabase_url"].rstrip("/")
+            bucket = creds["bucket_name"]
+            
+            # Target endpoint format: /storage/v1/object/sign/bucket/path/to/file.ext
+            signing_url = f"{base_url}/storage/v1/object/sign/{bucket}/{key}"
+            
+            headers = {
+                "Authorization": f"Bearer {creds['supabase_key']}",
+                "ApiKey": creds["supabase_key"],
+                "Content-Type": "application/json"
             }
+            
+            payload = {"expiresIn": expires_in}
+
+            # Use shared client context if provided, otherwise manage lifecycle inline
+            is_local_client = client is None
+            async_client = client if client else httpx.AsyncClient(timeout=15.0)
+
+            try:
+                response = await async_client.post(signing_url, headers=headers, json=payload)
+                
+                if response.status_code != 200:
+                    raise PipelineError(
+                        message=f"Supabase signature API rejected request with code {response.status_code}: {response.text}",
+                        stage="presigned"
+                    )
+                
+                # Extract the partial relative signed path returned from Supabase API
+                signed_path_suffix = response.json().get("signedURL")
+                if not signed_path_suffix:
+                    raise PipelineError("Supabase response payload missing 'signedURL' attribute.", stage="presigned")
+                
+                complete_url = f"{base_url}{signed_path_suffix}"
+
+                return {
+                    "url": complete_url,
+                    "expires_in": expires_in,
+                    "expires_at": time.time() + expires_in,
+                    "provider": "supabase",
+                    "key": key
+                }
+
+            finally:
+                if is_local_client:
+                    await async_client.aclose()
 
         # -------------------------------------------------
-        # LOCAL FALLBACK MODE (HF SPACES)
+        # LOCAL FALLBACK MODE (SANDBOX ENVIRONMENT)
         # -------------------------------------------------
         else:
-
-            # Local mode cannot enforce real security,
-            # so we simulate controlled access behavior.
+            logger.warning(f"Supabase configs absent. Emulating access behaviors for key: {key}")
             return {
                 "url": f"local://{key}",
                 "expires_in": expires_in,
@@ -110,86 +131,85 @@ def generate_presigned_url(
 
     except PipelineError:
         raise
-
-    except Exception as e:
+    except Exception as exc:
+        logger.critical(f"Unmanaged error during presigned URL generation: {str(exc)}", exc_info=True)
         raise PipelineError(
-            message=f"Failed to generate presigned URL: {str(e)}",
+            message=f"Failed to generate presigned URL: {str(exc)}",
             stage="presigned"
         )
 
 
-# ---------------------------------------------------------
-# BATCH PRESIGNED URL GENERATION
-# ---------------------------------------------------------
-def generate_batch_presigned_urls(
-    keys: list,
+# =========================================================
+# BATCH PRESIGNED URL GENERATION (HIGH CONCURRENCY)
+# =========================================================
+async def generate_batch_presigned_urls(
+    keys: List[str],
     expires_in: int = 3600
-) -> list:
+) -> List[Dict[str, Any]]:
     """
-    Generates multiple presigned URLs for SaaS delivery layer.
+    Concurrently generates multiple presigned URLs using a shared connection pool.
     """
+    if not keys:
+        return []
 
-    results = []
+    # Initialize a singular AsyncClient instance to multiplex HTTP connections efficiently
+    async with httpx.AsyncClient(timeout=30.0) as shared_client:
+        
+        async def _worker(target_key: str) -> Optional[Dict[str, Any]]:
+            try:
+                return await generate_presigned_url(
+                    key=target_key,
+                    expires_in=expires_in,
+                    client=shared_client
+                )
+            except Exception as worker_exc:
+                logger.error(f"Isolated signature creation drop for key '{target_key}': {str(worker_exc)}")
+                return None
 
-    for key in keys:
-
-        try:
-            result = generate_presigned_url(
-                key=key,
-                expires_in=expires_in
-            )
-
-            if result:
-                results.append(result)
-
-        except Exception:
-            # isolate failures per asset
-            continue
-
-    return results
+        # Gather tokens in parallel across background network channels
+        tasks = [_worker(k) for k in keys]
+        raw_results = await asyncio.gather(*tasks, return_exceptions=False)
+        
+        # Strip failed task returns cleanly
+        return [res for res in raw_results if res is not None]
 
 
-# ---------------------------------------------------------
+# =========================================================
 # REFRESH PRESIGNED URL (REGENERATION LAYER)
-# ---------------------------------------------------------
-def refresh_presigned_url(
+# =========================================================
+async def refresh_presigned_url(
     key: str,
     expires_in: int = 3600
-) -> Dict[str, Any]:
+) -> Optional[Dict[str, Any]]:
     """
-    Forces regeneration of presigned URL.
+    Forces non-blocking regeneration of public download access metadata.
     """
-
-    return generate_presigned_url(
-        key=key,
-        expires_in=expires_in
-    )
+    return await generate_presigned_url(key=key, expires_in=expires_in)
 
 
-# ---------------------------------------------------------
+# =========================================================
 # URL VALIDITY CHECK (SOFT VALIDATION)
-# ---------------------------------------------------------
-def is_url_expired(expires_at: float) -> bool:
+# =========================================================
+def is_url_expired(expires_at: float, buffer_seconds: int = 60) -> bool:
     """
-    Checks whether a presigned URL has expired.
+    Checks whether a presigned URL has expired or is nearing expiration.
+    Includes an intentional temporal buffer zone.
     """
+    return (time.time() + buffer_seconds) > expires_at
 
-    return time.time() > expires_at
 
-
-# ---------------------------------------------------------
-# METADATA WRAPPER (FOR API LAYER)
-# ---------------------------------------------------------
-def attach_access_metadata(
+# =========================================================
+# METADATA WRAPPER (FOR API DELIVERY LAYER)
+# =========================================================
+async def attach_access_metadata(
     data: Dict[str, Any],
     key: str,
     expires_in: int = 3600
 ) -> Dict[str, Any]:
     """
-    Enriches API response with secure access link.
+    Enriches an active API response payload dictionary with a fresh access matrix.
     """
-
-    presigned = generate_presigned_url(
+    presigned = await generate_presigned_url(
         key=key,
         expires_in=expires_in
     )
