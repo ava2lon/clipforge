@@ -81,7 +81,7 @@ const SheetHeader = ({
       className
     )}
     {...props}
-  </div>
+  />
 );
 SheetHeader.displayName = "SheetHeader";
 
@@ -95,7 +95,7 @@ const SheetFooter = ({
       className
     )}
     {...props}
-  </div>
+  />
 );
 SheetFooter.displayName = "SheetFooter";
 
