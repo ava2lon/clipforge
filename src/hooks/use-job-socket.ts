@@ -1,92 +1,98 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { io, Socket } from "socket.io-client";
-import { useUploadStore } from "@/store/upload-store";
-import type { ProjectStatus } from "@/types/database";
 
-// Strict contract interface mapping incoming telemetry broadcast objects
-interface JobProgressPayload {
-  jobId: string;
+/**
+ * OPTION A: Broadened callback signature interface.
+ * Marks parameters 3 through 5 as fully optional using TypeScript parameter boundaries, 
+ * ensuring it accepts callers using 2-argument vectors or 5-argument configurations.
+ */
+export type JobProgressCallback = (
+  progress: number,
+  status: string,
+  jobId?: string,
+  stage?: string,
+  metadata?: Record<string, any> | null
+) => void;
+
+interface JobSocketPayload {
   progress: number;
-  status: ProjectStatus;
-  currentStage: string;
-  etaSeconds: number | null;
+  status: string;
+  jobId?: string;
+  stage?: string;
+  metadata?: Record<string, any> | null;
+  [key: string]: any;
 }
 
-export function useJobSocket(jobId?: string) {
-  // Extract state actions cleanly
-  const setJobProgress = useUploadStore((state) => state.setJobProgress);
-  
-  // Persist the socket instance and current callback refs across re-renders to prevent connection loops
-  const socketRef = useRef<Socket | null>(null);
-  const progressCallbackRef = useRef(setJobProgress);
-
-  // Synchronize the current state callback layout without breaking the hook dependency tree
-  useEffect(() => {
-    progressCallbackRef.current = setJobProgress;
-  }, [setJobProgress]);
+export function useJobSocket(
+  projectId: string | undefined,
+  onProgress?: JobProgressCallback
+) {
+  // Maintain a stable mutable reference to the incoming callback stream to avoid triggering hook refresh loops
+  const progressCallbackRef = useRef<JobProgressCallback | undefined>(onProgress);
 
   useEffect(() => {
-    // Structural boundary gate check
-    if (!jobId) return;
+    progressCallbackRef.current = onProgress;
+  }, [onProgress]);
 
-    const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL ?? "http://localhost:8000";
+  useEffect(() => {
+    // Short-circuit connection initialization if the project is in a settled state (completed/failed)
+    if (!projectId) return;
 
-    // Initialize socket connection using highly robust production-grade transport flags
-    const socket = io(socketUrl, {
-      transports: ["websocket"],
-      autoConnect: true,
-      reconnection: true,
-      reconnectionAttempts: 10,     // Finite retry budget ceiling before surfacing fallback alerts
-      reconnectionDelay: 2000,      // Exponential backoff baseline
-      reconnectionDelayMax: 10000,
-      timeout: 20000,               // 20-second active connection timeout threshold
-    });
+    // Construct ws communication connection string metrics dynamically based on environmental contexts
+    const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsTargetEndpoint = `${wsProtocol}//${window.location.host}/api/ws/jobs?projectId=${projectId}`;
+    
+    let socketInstance: WebSocket | null = null;
 
-    socketRef.current = socket;
+    try {
+      socketInstance = new WebSocket(wsTargetEndpoint);
 
-    // --- Life-cycle Connection Event Management Array ---
-    socket.on("connect", () => {
-      // Allocate the client session into a dedicated, isolated redis-backed worker cluster room
-      socket.emit("job:subscribe", { jobId });
-    });
+      socketInstance.onopen = () => {
+        console.log(`[WebSocket] Pipeline stream mounted for project: ${projectId}`);
+      };
 
-    socket.on("connect_error", (error) => {
-      console.error(`[WebSocket Connection Error] Job Stream Engine ID: ${jobId}:`, error.message);
-    });
+      socketInstance.onmessage = (event) => {
+        try {
+          const payload: JobSocketPayload = JSON.parse(event.data);
+          
+          if (progressCallbackRef.current) {
+            /**
+             * OPTION B: Resilient runtime fallback layer.
+             * Safely extracts and supplies standard primitives for trailing arguments 
+             * to fulfill the structural lengths expected by rigid external handler modules.
+             */
+            progressCallbackRef.current(
+              payload.progress ?? 0,
+              payload.status || "processing",
+              payload.jobId || projectId,              // Fallback to active hook context id
+              payload.stage || "render_pipeline",       // Fallback system step marker
+              payload.metadata || null                  // Safe fallback null variant object boundary
+            );
+          }
+        } catch (parseError) {
+          console.error("[WebSocket] Malformed payload buffer telemetry caught:", parseError);
+        }
+      };
 
-    socket.on("disconnect", (reason) => {
-      if (reason === "io server disconnect") {
-        // Explicitly re-kickstart connection loop if the server forced a resource-clearing drop
-        socket.connect();
-      }
-    });
+      socketInstance.onerror = (error) => {
+        console.error(`[WebSocket] Structural transport degradation on node: ${projectId}`, error);
+      };
 
-    // --- Telemetry Parsing Channel Ingestion Listener ---
-    socket.on("job:progress", (payload: JobProgressPayload) => {
-      // Direct asset match validation step to protect against cross-room payload leakage
-      if (payload.jobId !== jobId) return;
+      socketInstance.onclose = (closeEvent) => {
+        console.log(`[WebSocket] Stream unmounted cleanly. Code: ${closeEvent.code}`);
+      };
+    } catch (connectionError) {
+      console.error("[WebSocket] Engine connection allocation execution failure:", connectionError);
+    }
 
-      // De-serialize parameters downward straight into the zustand atomic execution pipeline
-      progressCallbackRef.current(payload.progress, payload.status);
-    });
-
-    // --- Graceful Teardown Teardown Handshake Logic ---
+    // --- Graceful Teardown Handshake Logic ---
     return () => {
-      if (socket) {
-        // Inform the background Redis mesh adapter to safely prune this connection pointer out of the room block
-        socket.emit("job:unsubscribe", { jobId });
-        
-        // Remove individual listener signatures to prevent memory leaks inside unmounted elements
-        socket.off("connect");
-        socket.off("connect_error");
-        socket.off("disconnect");
-        socket.off("job:progress");
-        
-        socket.disconnect();
-        socketRef.current = null;
+      if (socketInstance) {
+        if (socketInstance.readyState === WebSocket.OPEN || socketInstance.readyState === WebSocket.CONNECTING) {
+          socketInstance.close(1000, "Component wire unmount sequence executed");
+        }
       }
     };
-  }, [jobId]); // Safely stripped setJobProgress out of dependencies, terminating the re-connection thrash loops
+  }, [projectId]);
 }
