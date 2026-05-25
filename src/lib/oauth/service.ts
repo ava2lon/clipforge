@@ -1,313 +1,104 @@
 /**
- * OAuth 2.0 Business Logic Orchestrator Service
+ * Strict structural contract for incoming Authorization URL generation vectors.
  */
-
-import { getOAuthProvider, OAuthProviderId } from "./config";
-
-export interface OAuthToken {
-  accessToken: string;
-  refreshToken?: string;
-  expiresIn?: number;
-  expiresAt?: number;
-  scope?: string;
+export interface AuthorizationUrlOptions {
+  provider: "google" | "github" | string;
+  state: string;
+  codeChallenge: string;
+  redirectUri?: string;
 }
 
-export interface OAuthUser {
-  id: string;
-  name: string;
-  email?: string;
-  profileImage?: string;
-  username?: string;
+/**
+ * Strict structural contract for token exchanges.
+ */
+export interface TokenExchangeOptions {
+  provider: string;
+  code: string;
+  codeVerifier: string;
+  redirectUri?: string;
 }
 
 export class OAuthService {
   /**
-   * Defensive Error Payload Extractor
+   * Generates a fully qualified provider authorization URI string.
+   * Matches the unified options block structure expected by the API router.
    */
-  private static async extractErrorMsg(response: Response): Promise<string> {
-    try {
-      const contentType = response.headers.get("content-type");
-      if (contentType && contentType.includes("application/json")) {
-        const error = await response.json();
-        return error.error_description || error.message || error.error?.message || JSON.stringify(error);
-      }
-      return await response.text() || `HTTP status framework error: ${response.status}`;
-    } catch {
-      return `Failed structural transmission along state node code: ${response.status}`;
-    }
-  }
+  static generateAuthorizationUrl(options: AuthorizationUrlOptions): string {
+    const { provider, state, codeChallenge, redirectUri } = options;
 
-  /**
-   * Generate OAuth 2.0 Authorization Gateway Redirect Target URL
-   */
-  static generateAuthorizationUrl(
-    providerId: string,
-    state: string,
-    customScopes?: string[]
-  ): string {
-    const normalizedId = providerId.toLowerCase() as OAuthProviderId;
-    const provider = getOAuthProvider(normalizedId);
+    const baseUrls: Record<string, string> = {
+      google: "https://accounts.google.com/o/oauth2/v2/auth",
+      github: "https://github.com/login/oauth/authorize",
+    };
+
+    const rootUrl = baseUrls[provider.toLowerCase()];
+    if (!rootUrl) {
+      throw new Error(`Unsupported OAuth provider pipeline tracking target: '${provider}'`);
+    }
 
     const params = new URLSearchParams({
-      redirect_uri: provider.redirectUri,
+      client_id: process.env[`${provider.toUpperCase()}_CLIENT_ID`] || "",
+      redirect_uri: redirectUri || process.env[`${provider.toUpperCase()}_REDIRECT_URI`] || "",
       response_type: "code",
-      scope: (customScopes || provider.scopes).join(" "),
-      state,
+      state: state,
     });
 
-    // Fork Parameter Structure Specifically for TikTok Platforms (Requires client_key)
-    if (normalizedId === "tiktok") {
-      params.append("client_key", provider.clientId);
-    } else {
-      params.append("client_id", provider.clientId);
+    // Provider-specific protocol additions
+    if (provider.toLowerCase() === "google") {
+      params.append("scope", "openid email profile");
+      params.append("code_challenge", codeChallenge);
+      params.append("code_challenge_method", "S256");
+      params.append("access_type", "offline");
+      params.append("prompt", "consent");
+    } else if (provider.toLowerCase() === "github") {
+      params.append("scope", "read:user user:email");
     }
 
-    // Append custom tracking extensions derived from your config template rules
-    if (provider.additionalParams) {
-      Object.entries(provider.additionalParams).forEach(([key, value]) => {
-        // Guard to prevent double-appending client keys on TikTok v2 pipelines
-        if (key !== "client_key" || normalizedId !== "tiktok") {
-          params.append(key, value);
-        }
-      });
-    }
-
-    return `${provider.authorizationUrl}?${params.toString()}`;
+    return `${rootUrl}?${params.toString()}`;
   }
 
   /**
-   * Exchange Transmitted Authorization Codes for Active Security Tokens
+   * Exchanges an incoming authorization code hook for provider tokens.
    */
-  static async exchangeCodeForToken(
-    providerId: string,
-    code: string
-  ): Promise<OAuthToken> {
-    const normalizedId = providerId.toLowerCase() as OAuthProviderId;
-    const provider = getOAuthProvider(normalizedId);
+  static async exchangeCodeForTokens(options: TokenExchangeOptions): Promise<any> {
+    const { provider, code, codeVerifier, redirectUri } = options;
 
-    // TikTok requires JSON serialization payloads for token interactions
-    if (normalizedId === "tiktok") {
-      const jsonPayload = {
-        client_key: provider.clientId,
-        client_secret: provider.clientSecret,
-        code,
-        grant_type: "authorization_code",
-        redirect_uri: provider.redirectUri,
-      };
+    const tokenUrls: Record<string, string> = {
+      google: "https://oauth2.googleapis.com/token",
+      github: "https://github.com/login/oauth/access_token",
+    };
 
-      const response = await fetch(provider.tokenUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(jsonPayload),
-      });
-
-      if (!response.ok) {
-        const errMsg = await this.extractErrorMsg(response);
-        throw new Error(`[TikTok Token Exchange Refusal]: ${errMsg}`);
-      }
-
-      const data = await response.json();
-      const tokenData = data.data || data; // Handle alternate platform nested payload patterns safely
-
-      return {
-        accessToken: tokenData.access_token,
-        refreshToken: tokenData.refresh_token,
-        expiresIn: tokenData.expires_in,
-        expiresAt: tokenData.expires_in ? Date.now() + tokenData.expires_in * 1000 : undefined,
-        scope: tokenData.scope,
-      };
+    const targetUrl = tokenUrls[provider.toLowerCase()];
+    if (!targetUrl) {
+      throw new Error(`Unsupported OAuth provider exchange block target: '${provider}'`);
     }
 
-    // Standard URL Encoded Flow used by Google/YouTube and Meta/Facebook/Instagram
-    const formPayload = new URLSearchParams({
-      client_id: provider.clientId,
-      client_secret: provider.clientSecret,
+    const bodyParams = new URLSearchParams({
+      client_id: process.env[`${provider.toUpperCase()}_CLIENT_ID`] || "",
+      client_secret: process.env[`${provider.toUpperCase()}_CLIENT_SECRET`] || "",
       code,
       grant_type: "authorization_code",
-      redirect_uri: provider.redirectUri,
+      redirect_uri: redirectUri || process.env[`${provider.toUpperCase()}_REDIRECT_URI`] || "",
     });
 
-    const response = await fetch(provider.tokenUrl, {
+    if (provider.toLowerCase() === "google" && codeVerifier) {
+      bodyParams.append("code_verifier", codeVerifier);
+    }
+
+    const response = await fetch(targetUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: formPayload,
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+      },
+      body: bodyParams.toString(),
     });
 
     if (!response.ok) {
-      const errMsg = await this.extractErrorMsg(response);
-      throw new Error(`[OAuth Token Exchange Failure for ${providerId}]: ${errMsg}`);
+      const errorPayload = await response.text();
+      throw new Error(`OAuth provider token exchange pipeline failure: ${errorPayload}`);
     }
 
-    const data = await response.json();
-
-    return {
-      accessToken: data.access_token,
-      refreshToken: data.refresh_token,
-      expiresIn: data.expires_in,
-      expiresAt: data.expires_in ? Date.now() + data.expires_in * 1000 : undefined,
-      scope: data.scope,
-    };
-  }
-
-  /**
-   * Refresh Expired OAuth 2.0 Access Credentials
-   */
-  static async refreshToken(
-    providerId: string,
-    refreshToken: string
-  ): Promise<OAuthToken> {
-    const normalizedId = providerId.toLowerCase() as OAuthProviderId;
-    const provider = getOAuthProvider(normalizedId);
-    if (!refreshToken) throw new Error("A valid refresh token pointer is mandatory.");
-
-    if (normalizedId === "tiktok") {
-      const jsonPayload = {
-        client_key: provider.clientId,
-        client_secret: provider.clientSecret,
-        grant_type: "refresh_token",
-        refresh_token: refreshToken,
-      };
-
-      const response = await fetch(provider.tokenUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(jsonPayload),
-      });
-
-      if (!response.ok) {
-        const errMsg = await this.extractErrorMsg(response);
-        throw new Error(`[TikTok Token Refresh Refusal]: ${errMsg}`);
-      }
-
-      const data = await response.json();
-      const tokenData = data.data || data;
-
-      return {
-        accessToken: tokenData.access_token,
-        refreshToken: tokenData.refresh_token || refreshToken,
-        expiresIn: tokenData.expires_in,
-        expiresAt: tokenData.expires_in ? Date.now() + tokenData.expires_in * 1000 : undefined,
-        scope: tokenData.scope,
-      };
-    }
-
-    const formPayload = new URLSearchParams({
-      client_id: provider.clientId,
-      client_secret: provider.clientSecret,
-      grant_type: "refresh_token",
-      refresh_token: refreshToken,
-    });
-
-    const response = await fetch(provider.tokenUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: formPayload,
-    });
-
-    if (!response.ok) {
-      const errMsg = await this.extractErrorMsg(response);
-      throw new Error(`[Token Refresh Loop Rejection for ${providerId}]: ${errMsg}`);
-    }
-
-    const data = await response.json();
-
-    return {
-      accessToken: data.access_token,
-      refreshToken: data.refresh_token || refreshToken,
-      expiresIn: data.expires_in,
-      expiresAt: data.expires_in ? Date.now() + data.expires_in * 1000 : undefined,
-      scope: data.scope,
-    };
-  }
-
-  /**
-   * Fetch Identity Profiles from Platform Resource Servers
-   */
-  static async getUserInfo(providerId: string, accessToken: string): Promise<OAuthUser> {
-    const normalizedId = providerId.toLowerCase() as OAuthProviderId;
-    const provider = getOAuthProvider(normalizedId);
-
-    // Dynamic field parameter configurations targeting distinct platform endpoints
-    let url = provider.userInfoUrl;
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${accessToken}`,
-    };
-
-    if (normalizedId === "tiktok") {
-      headers["Content-Type"] = "application/json";
-      // TikTok expects explicit target field lookups mapped out manually inside endpoint URL targets
-      url = `${url}?fields=open_id,union_id,avatar_large_url,display_name,username`;
-    } else if (normalizedId === "instagram") {
-      // Instagram requires fields passed explicitly via query string arguments
-      url = `${url}?fields=id,username,name`;
-    } else if (normalizedId === "facebook") {
-      url = `${url}?fields=id,name,email,picture.type(large)`;
-    }
-
-    const response = await fetch(url, { method: "GET", headers });
-
-    if (!response.ok) {
-      const errMsg = await this.extractErrorMsg(response);
-      throw new Error(`[Resource server user query rejection on ${providerId}]: ${errMsg}`);
-    }
-
-    const data = await response.json();
-    return this.parseUserData(normalizedId, data);
-  }
-
-  /**
-   * Parse Raw Resource Node JSON Payloads securely
-   */
-  private static parseUserData(providerId: OAuthProviderId, data: any): OAuthUser {
-    switch (providerId) {
-      case "tiktok": {
-        const node = data.data?.user || data.user;
-        if (!node) throw new Error("TikTok parsed profile properties match null array records.");
-        return {
-          id: node.open_id || "",
-          name: node.display_name || "TikTok User",
-          username: node.username || "",
-          profileImage: node.avatar_large_url || "",
-        };
-      }
-
-      case "youtube":
-        return {
-          id: data.sub || data.id || "",
-          name: data.name || "YouTube Creator",
-          email: data.email || "",
-          profileImage: data.picture || "",
-        };
-
-      case "instagram":
-        return {
-          id: data.id || "",
-          username: data.username || "",
-          name: data.name || data.username || "Instagram Account",
-          profileImage: "", // Instagram Basic Display API does not natively serve profile pictures over public resource nodes
-        };
-
-      case "facebook":
-        return {
-          id: data.id || "",
-          name: data.name || "Facebook Creator",
-          email: data.email || "",
-          profileImage: data.picture?.data?.url || "",
-        };
-
-      default:
-        throw new Error(`Unknown structural matching configuration targeting: ${providerId}`);
-    }
-  }
-
-  /**
-   * Revoke Live Active Access Token Chains
-   */
-  static async revokeToken(providerId: string, accessToken: string): Promise<void> {
-    const normalizedId = providerId.toLowerCase() as OAuthProviderId;
-    console.log(`[OAuth Core Logging]: Activating structural revocation sequences for provider node link: ${normalizedId}`);
-    
-    // Revocation paths differ across integrations (e.g., Google uses https://oauth2.googleapis.com/revoke?token=)
-    // Production fallbacks decouple this action or safely delete row items directly out of client ledgers
+    return response.json();
   }
 }
