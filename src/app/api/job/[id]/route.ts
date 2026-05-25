@@ -8,16 +8,41 @@ type RouteParams = {
   params: Promise<{ id: string }>;
 };
 
-// Instantiate a clean, decoupled Redis connection pool to inspect BullMQ runtime parameters
-const redisConnection = new IORedis(process.env.REDIS_URL || "redis://127.0.0.1:6379", {
-  maxRetriesPerRequest: null,
-});
+// --------------------------------------------------------------------------
+// SERVERLESS-SAFE LAZY SINGLETON INITIALIZATION PATTERN
+// --------------------------------------------------------------------------
+interface GlobalWithRedis {
+  _redisTrackingPoolInstance?: IORedis;
+  _videoTrackingQueueInstance?: Queue;
+}
 
-// Access the active video ingestion queue framework
-const videoIngestionQueue = new Queue("video-ingestion-pipeline", {
-  connection: redisConnection,
-});
+const globalRef = global as unknown as GlobalWithRedis;
 
+function getRedisConnection(): IORedis {
+  if (!globalRef._redisTrackingPoolInstance) {
+    globalRef._redisTrackingPoolInstance = new IORedis(
+      process.env.REDIS_URL || "redis://127.0.0.1:6379",
+      {
+        maxRetriesPerRequest: null, // Critical flag mandatory for BullMQ drivers
+        lazyConnect: true,         // FIX: Prevents TCP handshakes during static build evaluation sweeps
+      }
+    );
+  }
+  return globalRef._redisTrackingPoolInstance;
+}
+
+function getTrackingQueue(): Queue {
+  if (!globalRef._videoTrackingQueueInstance) {
+    globalRef._videoTrackingQueueInstance = new Queue("video-ingestion-pipeline", {
+      connection: getRedisConnection(),
+    });
+  }
+  return globalRef._videoTrackingQueueInstance;
+}
+
+// --------------------------------------------------------------------------
+// HTTP GET ROUTE EXECUTOR
+// --------------------------------------------------------------------------
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const { id: jobId } = await params;
@@ -89,11 +114,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     // 5. Runtime Redis Queue Cross-Reference (Optional Optimization Layer)
-    // If the DB marks the job as queued or processing, query BullMQ to check active worker positions
     let liveQueueMetrics = {};
     if (["queued", "processing"].includes(job.status)) {
       try {
+        const videoIngestionQueue = getTrackingQueue();
         const bullJob = await videoIngestionQueue.getJob(jobId);
+        
         if (bullJob) {
           const state = await bullJob.getState();
           const progress = bullJob.progress;
