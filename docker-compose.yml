@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  # Python ASGI Core API Service
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: clipforge_backend_engine
+    ports:
+      - "7860:7860"
+    volumes:
+      - ./backend:/app
+      - clipforge_shared_tmp:/tmp/clipforge
+    environment:
+      - ENVIRONMENT=development
+      - LOG_LEVEL=INFO
+      - SECRET_KEY=your_local_high_entropy_development_token_string_here
+      - SUPABASE_URL=https://your-supabase-project.supabase.co
+      - SUPABASE_SERVICE_ROLE_KEY=your_service_role_secret
+      - SUPABASE_STORAGE_BUCKET=clips
+      - LOCAL_STORAGE_DIR=/tmp/clipforge
+    restart: unless-stopped
+
+  # Frontend Node Application Service
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend # Pointing to front-end node build file
+    container_name: clipforge_frontend_app
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:7860
+    volumes:
+      - ./src:/app/src
+      - /app/node_modules
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  clipforge_shared_tmp:
+    driver: local
+    
