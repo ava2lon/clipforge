@@ -12,25 +12,51 @@ interface ClipJobPayload {
   targetPacing?: "fast_paced" | "cinematic" | "standard";
 }
 
-// Instantiate a persistent, reusable Redis connection pool for BullMQ
-const redisConnection = new IORedis(process.env.REDIS_URL || "redis://127.0.0.1:6379", {
-  maxRetriesPerRequest: null, // Critical flag mandatory for BullMQ drivers
-});
+// --------------------------------------------------------------------------
+// SERVERLESS-SAFE LAZY SINGLETON INITIALIZATION PATTERN
+// --------------------------------------------------------------------------
+// Maintains a single cached instance across serverless execution environments
+interface GlobalWithRedis {
+  _redisConnectionPoolInstance?: IORedis;
+  _videoIngestionQueueInstance?: Queue;
+}
 
-// Initialize the primary processing queue targeting your FastAPI back-end workers
-const videoIngestionQueue = new Queue("video-ingestion-pipeline", {
-  connection: redisConnection,
-  defaultJobOptions: {
-    attempts: 3, // Linear backoff retry matrix to defend against ephemeral network failures
-    backoff: {
-      type: "exponential",
-      delay: 5000,
-    },
-    removeOnComplete: { age: 3600 }, // Auto-purge historical memory footprints from Redis after 1 hour
-    removeOnFail: { age: 86400 },   // Keep failures for 24 hours to support administrative inspection
-  },
-});
+const globalRef = global as unknown as GlobalWithRedis;
 
+function getRedisConnection(): IORedis {
+  if (!globalRef._redisConnectionPoolInstance) {
+    globalRef._redisConnectionPoolInstance = new IORedis(
+      process.env.REDIS_URL || "redis://127.0.0.1:6379",
+      {
+        maxRetriesPerRequest: null, // Critical flag mandatory for BullMQ drivers
+        lazyConnect: true,         // FIX: Prevents TCP handshakes during static build evaluation sweeps
+      }
+    );
+  }
+  return globalRef._redisConnectionPoolInstance;
+}
+
+function getIngestionQueue(): Queue {
+  if (!globalRef._videoIngestionQueueInstance) {
+    globalRef._videoIngestionQueueInstance = new Queue("video-ingestion-pipeline", {
+      connection: getRedisConnection(),
+      defaultJobOptions: {
+        attempts: 3, // Linear backoff retry matrix to defend against ephemeral network failures
+        backoff: {
+          type: "exponential",
+          delay: 5000,
+        },
+        removeOnComplete: { age: 3600 }, // Auto-purge historical memory footprints from Redis after 1 hour
+        removeOnFail: { age: 86400 },   // Keep failures for 24 hours to support administrative inspection
+      },
+    });
+  }
+  return globalRef._videoIngestionQueueInstance;
+}
+
+// --------------------------------------------------------------------------
+// HTTP ROUTE EXECUTOR
+// --------------------------------------------------------------------------
 export async function POST(request: NextRequest) {
   try {
     const cookieStore = await cookies();
@@ -132,8 +158,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 6. Delegate the Workload: Enqueue Task into Redis Message Broker
-    const bullJob = await videoIngestionQueue.add(`clip_${dbJob.id}`, {
+    // 6. Resolve Safe Connection Instances and Enqueue Task into Redis Message Broker
+    const queue = getIngestionQueue();
+    const bullJob = await queue.add(`clip_${dbJob.id}`, {
       jobId: dbJob.id,
       userId: user.id,
       projectId: projectId,
