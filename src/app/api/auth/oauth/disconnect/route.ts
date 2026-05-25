@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { OAuthService } from "@/lib/oauth/service";
-import { supabaseServerClient } from "@/lib/supabase/server"; // Adjust based on your actual Supabase server utility path
+import { createClient } from "@/lib/supabase/server"; // FIX: Swapped out placeholder for your actual module export
 
 export async function POST(request: Request) {
   try {
-    const supabase = supabaseServerClient();
+    // Initialize serverless Supabase context client block cleanly
+    const supabase = await createClient();
     
-    // Authenticate the active user session session context
+    // Authenticate the active user session context
     const {
       data: { user },
       error: authError,
@@ -16,7 +17,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Unauthorized pipeline access request" },
         { status: 401 }
-      ) as any;
+      );
     }
 
     // Parse payload configurations
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Missing required provider tracking target parameter" },
         { status: 400 }
-      ) as any;
+      );
     }
 
     // Extract integration credentials from database mapping layer
@@ -36,13 +37,13 @@ export async function POST(request: Request) {
       .select("access_token, refresh_token")
       .eq("user_id", user.id)
       .eq("provider", provider.toLowerCase())
-      .single();
+      .maybeSingle(); // Prevents throwing 0-row exception blocks explicitly
 
     if (dbError || !integration) {
       return NextResponse.json(
         { error: "No active integration telemetry maps found for this provider" },
         { status: 404 }
-      ) as any;
+      );
     }
 
     try {
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
         });
       }
     } catch (revocationError) {
-      // Log connection error but do not block record cleanup sequence
+      // Log out-of-band failure telemetry but keep execution loop running to clear local records
       console.error(`OAuth out-of-band remote revocation warning:`, revocationError);
     }
 
@@ -81,6 +82,6 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "Internal execution loop disruption", details: globalError.message },
       { status: 500 }
-    ) as any;
+    );
   }
 }
