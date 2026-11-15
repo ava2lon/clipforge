@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { AlertTriangle, CheckCircle2, Download, Loader2, UploadCloud, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,9 @@ const ALLOWED_TYPES = new Set(["video/mp4", "video/quicktime", "video/x-matroska
 
 export function UploadWorkflow() {
   const [projectId, setProjectId] = useState("");
+  const [projects, setProjects] = useState<Array<{ id: string; title: string }>>([]);
+  const [loadingProjects, setLoadingProjects] = useState(true);
+  const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [job, setJob] = useState<JobStatus>({ status: "idle", progress: 0, stage: "Ready for video" });
@@ -31,10 +34,33 @@ export function UploadWorkflow() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const supabase = createBrowserClient(
+  const supabase = useMemo(() => createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
+  ), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadProjects = async () => {
+      setLoadingProjects(true);
+      setProjectLoadError(null);
+      const { data, error } = await supabase
+        .from("projects")
+        .select("id, title")
+        .order("created_at", { ascending: false });
+      if (cancelled) return;
+      if (error) {
+        setProjectLoadError("Could not load your projects. Refresh the page and try again.");
+      } else {
+        const available = data || [];
+        setProjects(available);
+        if (available.length > 0) setProjectId((current) => current || available[0].id);
+      }
+      setLoadingProjects(false);
+    };
+    void loadProjects();
+    return () => { cancelled = true; };
+  }, [supabase]);
 
   useEffect(() => {
     if (!jobId || job.status === "completed" || job.status === "failed") return;
@@ -160,15 +186,23 @@ export function UploadWorkflow() {
 
         <CardContent className="space-y-5 p-6">
           <div className="space-y-2">
-            <Label htmlFor="clipforge-project-id">Project ID</Label>
-            <Input
+            <Label htmlFor="clipforge-project-id">Destination project</Label>
+            <select
               id="clipforge-project-id"
               value={projectId}
               onChange={(event) => setProjectId(event.target.value)}
-              placeholder="Paste the project ID from its project URL"
-              disabled={busy}
-            />
-            <p className="text-xs text-neutral-500">The project must already exist in your ClipForge workspace.</p>
+              disabled={busy || loadingProjects || projects.length === 0}
+              className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60"
+            >
+              <option value="">{loadingProjects ? "Loading projects..." : "Select a project"}</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>{project.title}</option>
+              ))}
+            </select>
+            {projectLoadError && <p role="alert" className="text-xs text-red-300">{projectLoadError}</p>}
+            {!loadingProjects && !projectLoadError && projects.length === 0 && (
+              <p className="text-xs text-neutral-500">Create a project first, then return here to upload its source video.</p>
+            )}
           </div>
 
           <div className="space-y-2">
