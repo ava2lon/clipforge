@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getStudioJob } from "@/services/ava2lon-studio";
+import { downloadStudioJob, getStudioJob } from "@/services/ava2lon-studio";
 
 export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string }> };
