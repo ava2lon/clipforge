@@ -11,7 +11,7 @@ interface IngestionInitPayload {
 }
 
 const SOURCE_BUCKET = "source-ingestion-buffers";
-const MAX_BYTE_CEILING = 2 * 1024 * 1024 * 1024;
+const MAX_BYTE_CEILING = 50 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set([
   "video/mp4",
   "video/quicktime",
@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > MAX_BYTE_CEILING) {
-      return NextResponse.json({ error: "Video must be larger than 0 bytes and no larger than 2GB." }, { status: 413 });
+      return NextResponse.json({ error: "Video must be larger than 0 bytes and no larger than 50MB on the current storage configuration." }, { status: 413 });
     }
 
     const { data: project, error: projectError } = await supabase

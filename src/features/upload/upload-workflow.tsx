@@ -19,7 +19,7 @@ interface JobStatus {
   error?: string;
 }
 
-const MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024;
+const MAX_FILE_SIZE = 50 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["video/mp4", "video/quicktime", "video/x-matroska", "video/webm"]);
 
 export function UploadWorkflow() {
@@ -81,7 +81,7 @@ export function UploadWorkflow() {
       return;
     }
     if (file.size <= 0 || file.size > MAX_FILE_SIZE) {
-      setError("Video must be larger than 0 bytes and no larger than 2GB.");
+      setError("Video must be larger than 0 bytes and no larger than 50MB on the current storage configuration.");
       return;
     }
 
@@ -154,7 +154,7 @@ export function UploadWorkflow() {
           </div>
           <CardTitle className="text-xl font-bold">Turn a long video into short clips</CardTitle>
           <CardDescription className="text-neutral-400">
-            Upload a source video to private storage, then submit it to Ava2lon Studio for automatic clip extraction.
+            Upload a source video (up to 50MB on the current Supabase storage tier), then submit it to Ava2lon Studio for automatic clip extraction.
           </CardDescription>
         </CardHeader>
 

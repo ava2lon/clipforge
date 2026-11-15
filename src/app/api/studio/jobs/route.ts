@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
 
   const { data: project, error: projectError } = await supabase
     .from("projects")
-    .select("id, workspace_id, storage_path")
+    .select("id, team_id, storage_path")
     .eq("id", projectId)
     .eq("user_id", user.id)
     .single();
