@@ -56,7 +56,7 @@ using (
 alter table public.jobs add column if not exists artifact_path text;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('generated-clips', 'generated-clips', false, 524288000, array['application/zip'])
+values ('generated-clips', 'generated-clips', false, 50000000, array['application/zip'])
 on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "ClipForge owners can read generated clips" on storage.objects;

@@ -67,6 +67,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
       try {
         const artifact = await downloadStudioJob(job.worker_node_id);
         const bytes = await artifact.arrayBuffer();
+        if (bytes.byteLength > 50_000_000) throw new Error("Generated archive exceeds the current 50 MB Supabase Free upload limit.");
         const path = `${user.id}/${job.project_id}/${job.id}.zip`;
         const { error: storageError } = await supabase.storage
           .from("generated-clips")
