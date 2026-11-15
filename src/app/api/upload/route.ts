@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
 
-// Input boundary parameter verification contract
+export const runtime = "nodejs";
+
 interface IngestionInitPayload {
   fileName: string;
   fileSize: number;
@@ -10,132 +10,86 @@ interface IngestionInitPayload {
   projectId: string;
 }
 
+const SOURCE_BUCKET = "source-ingestion-buffers";
+const MAX_BYTE_CEILING = 2 * 1024 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = new Set([
+  "video/mp4",
+  "video/quicktime",
+  "video/x-matroska",
+  "video/webm",
+]);
+
 export async function POST(request: NextRequest) {
   try {
-    const cookieStore = await cookies();
-    const body = (await request.json()) as Partial<IngestionInitPayload>;
-    const { fileName, fileSize, mimeType, projectId } = body;
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
 
-    // 1. Strict Parameter Boundary Verification
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    let body: Partial<IngestionInitPayload>;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+    }
+
+    const { fileName, fileSize, mimeType, projectId } = body;
     if (!fileName || !fileSize || !mimeType || !projectId) {
       return NextResponse.json(
-        { 
-          error: "Bad Request", 
-          message: "Parameters 'fileName', 'fileSize', 'mimeType', and 'projectId' are strictly required." 
-        },
+        { error: "fileName, fileSize, mimeType, and projectId are required." },
         { status: 400 }
       );
     }
 
-    // Restrict uploads to valid video containers to prevent pipeline failures downstream
-    const permissibleMimeTypes = ["video/mp4", "video/quicktime", "video/x-matroska", "video/webm"];
-    if (!permissibleMimeTypes.includes(mimeType.toLowerCase())) {
-      return NextResponse.json(
-        { 
-          error: "Unsupported Media Type", 
-          message: `The specified MIME form '${mimeType}' is blocked. The pipeline only accepts raw MP4, MOV, MKV, or WEBM containers.` 
-        },
-        { status: 415 }
-      );
+    if (!ALLOWED_MIME_TYPES.has(mimeType.toLowerCase())) {
+      return NextResponse.json({ error: "Only MP4, MOV, MKV, and WebM videos are accepted." }, { status: 415 });
     }
 
-    // Enforce an absolute file limit guard (e.g., 2GB maximum boundary footprint)
-    const MAX_BYTE_CEILING = 2 * 1024 * 1024 * 1024;
-    if (fileSize > MAX_BYTE_CEILING) {
-      return NextResponse.json(
-        { error: "Payload Too Large", message: "Source media exceeds the maximum permissible limit of 2GB." },
-        { status: 413 }
-      );
+    if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > MAX_BYTE_CEILING) {
+      return NextResponse.json({ error: "Video must be larger than 0 bytes and no larger than 2GB." }, { status: 413 });
     }
 
-    // 2. Extract and Validate Authenticated User Identity Context
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!, // Safe service-role bypass for transactional integrity checks
-      { auth: { persistSession: false, autoRefreshToken: false } }
-    );
-
-    const token = cookieStore.get("sb-access-token")?.value;
-    if (!token) {
-      return NextResponse.json(
-        { error: "Unauthorized", message: "Missing or expired authorization credentials." },
-        { status: 401 }
-      );
-    }
-
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-    if (authError || !user?.id) {
-      return NextResponse.json(
-        { error: "Unauthorized", message: "User session verification failed." },
-        { status: 401 }
-      );
-    }
-
-    // 3. Confirm Tenant Data Isolation Constraints
     const { data: project, error: projectError } = await supabase
       .from("projects")
-      .select("id, workspace_id")
+      .select("id")
       .eq("id", projectId)
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
 
     if (projectError || !project) {
-      return NextResponse.json(
-        { error: "Not Found", message: "The specified project target matrix does not exist under your active profile." },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Project not found or access denied." }, { status: 404 });
     }
 
-    // 4. Generate a Unique Storage Target Path Structure
-    const targetFileExtension = fileName.split(".").pop();
-    const objectUuid = crypto.randomUUID();
-    // Path: customer_id/project_id/asset_id.ext
-    const secureStoragePath = `${user.id}/${projectId}/${objectUuid}.${targetFileExtension}`;
-
-    // 5. Request a Cryptographically Signed Pre-Signed Ingestion URL from Cloud Storage Buckets
-    const EXPIRES_IN_SECONDS = 600; // 10-minute slot allocation window
-    
-    const { data: uploadChannel, error: storageError } = await supabase.storage
-      .from("source-ingestion-buffers") // Target private source video storage bucket
-      .createSignedUploadUrl(secureStoragePath);
-
-    if (storageError || !uploadChannel?.signedUrl) {
-      console.error("Cloud Storage signature generation failure:", storageError);
-      return NextResponse.json(
-        { error: "Internal Server Error", message: "Failed to generate a secure client upload gate." },
-        { status: 500 }
-      );
+    const extension = fileName.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const allowedExtensions = new Set(["mp4", "mov", "mkv", "webm"]);
+    if (!extension || !allowedExtensions.has(extension)) {
+      return NextResponse.json({ error: "File extension does not match a supported video type." }, { status: 415 });
     }
 
-    // 6. Return Pre-Signed Access Target Configuration Map to Client Container
-    return NextResponse.json(
-      {
-        success: true,
-        uploadId: objectUuid,
-        storagePath: secureStoragePath,
-        uploadUrl: uploadChannel.signedUrl, // Client uses an HTTP PUT request to push directly to this link
-        tokenExpiresInSeconds: EXPIRES_IN_SECONDS,
-        meta: {
-          targetExtension: targetFileExtension,
-          expectedSize: fileSize
-        }
-      },
-      { 
-        status: 200,
-        headers: {
-          "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
-          "Pragma": "no-cache"
-        }
-      }
-    );
+    const storagePath = `${user.id}/${projectId}/${crypto.randomUUID()}.${extension}`;
+    const { data: upload, error: storageError } = await supabase.storage
+      .from(SOURCE_BUCKET)
+      .createSignedUploadUrl(storagePath);
 
+    if (storageError || !upload?.token) {
+      console.error("Could not create signed video upload:", storageError);
+      return NextResponse.json({ error: "Could not create a secure upload URL." }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      storagePath,
+      uploadToken: upload.token,
+      bucket: SOURCE_BUCKET,
+      expiresInSeconds: 600,
+      expectedSize: fileSize,
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("Critical Failure inside Ingestion Gateway Node:", error);
+    console.error("Upload initialization failed:", error);
     return NextResponse.json(
-      {
-        error: "Internal Server Error",
-        message: error instanceof Error ? error.message : "An unhandled exception blocked secure gateway preparation.",
-      },
+      { error: error instanceof Error ? error.message : "Upload initialization failed." },
       { status: 500 }
     );
   }

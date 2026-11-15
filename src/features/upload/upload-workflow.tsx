@@ -1,133 +1,223 @@
 "use client";
 
-import React, { useMemo } from "react";
-import { Progress } from "@/components/ui/progress"; // Adjust based on your actual UI package path
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { UploadCloud, FileVideo, CheckCircle2, AlertTriangle, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { createBrowserClient } from "@supabase/ssr";
+import { AlertTriangle, CheckCircle2, Download, Loader2, UploadCloud, Video } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 
-// Mocking useUploadStore call framework hook for structural validation safety
-// In production, ensure this points to your actual zustand state store hook import path
-// e.g., import { useUploadStore } from "@/store/use-upload-store";
-const useUploadStore = (): any => ({
-  fileName: null,
-  filename: "clipforge_raw_input.mp4", // Option A: Lowercase variant safety mesh
-  file: null,
-  uploadProgress: 65,
-  jobProgress: 20,
-  jobStatus: "processing",
-});
+type JobState = "idle" | "uploading" | "queued" | "processing" | "completed" | "failed";
+
+interface JobStatus {
+  status: JobState;
+  progress: number;
+  stage: string;
+  downloadUrl?: string | null;
+  error?: string;
+}
+
+const MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024;
+const ALLOWED_TYPES = new Set(["video/mp4", "video/quicktime", "video/x-matroska", "video/webm"]);
 
 export function UploadWorkflow() {
-  // Destructure with flexible option parameters to guarantee compliance across state definitions
-  const {
-    fileName: camelFileName,
-    filename: lowerFileName,
-    file: rawFile,
-    uploadProgress,
-    jobProgress,
-    jobStatus,
-  } = useUploadStore();
+  const [projectId, setProjectId] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [job, setJob] = useState<JobStatus>({ status: "idle", progress: 0, stage: "Ready for video" });
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  // Resolution Engine: Coerce incoming token bindings cleanly across Options A & B paths
-  const resolvedFileName = useMemo(() => {
-    if (typeof camelFileName === "string") return camelFileName;
-    if (typeof lowerFileName === "string") return lowerFileName;
-    if (rawFile && typeof rawFile === "object" && "name" in rawFile) return (rawFile as File).name;
-    return "Target Video Asset Module";
-  }, [camelFileName, lowerFileName, rawFile]);
+  const supabase = createBrowserClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  );
 
-  // Track processing sub-states for visual telemetry display elements
-  const isUploading = uploadProgress < 100 && jobStatus !== "failed";
-  const isProcessing = uploadProgress === 100 && jobStatus === "processing";
-  const isCompleted = jobStatus === "completed";
-  const isFailed = jobStatus === "failed";
+  useEffect(() => {
+    if (!jobId || job.status === "completed" || job.status === "failed") return;
+
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const response = await fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}`, { cache: "no-store" });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Could not refresh job status.");
+        if (!cancelled) {
+          setJob({
+            status: payload.status,
+            progress: Number(payload.progress || 0),
+            stage: payload.stage || "Processing in Ava2lon Studio",
+            downloadUrl: payload.downloadUrl || null,
+          });
+        }
+      } catch (pollError) {
+        if (!cancelled) setError(pollError instanceof Error ? pollError.message : "Status polling failed.");
+      }
+    };
+
+    void poll();
+    const timer = window.setInterval(() => void poll(), 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [jobId, job.status]);
+
+  const startClipping = async () => {
+    setError(null);
+    if (!projectId.trim()) {
+      setError("Enter the project ID that should own this video.");
+      return;
+    }
+    if (!file) {
+      setError("Choose a video file first.");
+      return;
+    }
+    if (!ALLOWED_TYPES.has(file.type)) {
+      setError("Choose an MP4, MOV, MKV, or WebM video.");
+      return;
+    }
+    if (file.size <= 0 || file.size > MAX_FILE_SIZE) {
+      setError("Video must be larger than 0 bytes and no larger than 2GB.");
+      return;
+    }
+
+    setBusy(true);
+    setUploadProgress(0);
+    setJob({ status: "uploading", progress: 0, stage: "Preparing secure upload" });
+    setJobId(null);
+
+    try {
+      const initResponse = await fetch("/api/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: file.name,
+          fileSize: file.size,
+          mimeType: file.type,
+          projectId: projectId.trim(),
+        }),
+      });
+      const initPayload = await initResponse.json();
+      if (!initResponse.ok) throw new Error(initPayload.error || "Could not initialize upload.");
+
+      setJob({ status: "uploading", progress: 5, stage: "Uploading directly to private Supabase Storage" });
+      const { error: uploadError } = await supabase.storage
+        .from(initPayload.bucket)
+        .uploadToSignedUrl(initPayload.storagePath, initPayload.uploadToken, file, {
+          contentType: file.type,
+          upsert: false,
+        });
+      if (uploadError) throw uploadError;
+      setUploadProgress(100);
+
+      const completeResponse = await fetch("/api/upload/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: projectId.trim(), storagePath: initPayload.storagePath }),
+      });
+      const completePayload = await completeResponse.json();
+      if (!completeResponse.ok) throw new Error(completePayload.error || "Could not finalize video upload.");
+
+      setJob({ status: "queued", progress: 0, stage: "Submitting to Ava2lon Studio" });
+      const submitResponse = await fetch("/api/studio/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: projectId.trim() }),
+      });
+      const submitPayload = await submitResponse.json();
+      if (!submitResponse.ok) throw new Error(submitPayload.error || "Could not submit clipping job.");
+
+      setJobId(submitPayload.jobId);
+      setJob({ status: "processing", progress: 5, stage: "Queued in Ava2lon Studio" });
+    } catch (submitError) {
+      const message = submitError instanceof Error ? submitError.message : "Video processing failed.";
+      setError(message);
+      setJob({ status: "failed", progress: 100, stage: "Pipeline failed", error: message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadUrl = job.downloadUrl;
 
   return (
-    <div className="w-full max-w-xl mx-auto p-4">
-      <Card className="bg-neutral-950 border-neutral-800 shadow-2xl backdrop-blur-md">
-        <CardHeader className="p-6 border-b border-neutral-900/60 space-y-1.5">
-          <div className="flex items-center gap-2.5 text-emerald-400 font-mono text-xs font-bold uppercase tracking-wider">
-            <UploadCloud className="h-4 w-4 shrink-0" />
-            <span>Asset Processing Line</span>
+    <div className="mx-auto w-full max-w-2xl space-y-5">
+      <Card className="border-neutral-800 bg-neutral-950 text-neutral-100 shadow-2xl">
+        <CardHeader className="space-y-2 border-b border-neutral-900">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400">
+            <UploadCloud className="h-4 w-4" />
+            <span>AI Auto-Clipper</span>
           </div>
-          <CardTitle className="text-lg font-bold font-mono uppercase tracking-tight text-neutral-100">
-            Ingestion Pipeline
-          </CardTitle>
-          <CardDescription className="text-xs text-neutral-400 font-medium">
-            Monitor real-time direct streaming buffers and AI formatting matrix transformations.
+          <CardTitle className="text-xl font-bold">Turn a long video into short clips</CardTitle>
+          <CardDescription className="text-neutral-400">
+            Upload a source video to private storage, then submit it to Ava2lon Studio for automatic clip extraction.
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="p-6 space-y-6 font-mono text-xs">
-          {/* Active File Meta Card */}
-          <div className="flex items-center gap-3 p-3 rounded-lg bg-neutral-900/40 border border-neutral-900">
-            <div className={`p-2 rounded bg-neutral-900 border text-neutral-400 ${isCompleted ? "text-emerald-400" : ""}`}>
-              <FileVideo className="h-4 w-4" />
-            </div>
-            <div className="space-y-0.5 min-w-0 flex-1">
-              <span className="text-[10px] font-bold text-neutral-500 block uppercase">Tracking Target</span>
-              <span className="text-neutral-200 block truncate font-medium select-all">{resolvedFileName}</span>
-            </div>
+        <CardContent className="space-y-5 p-6">
+          <div className="space-y-2">
+            <Label htmlFor="clipforge-project-id">Project ID</Label>
+            <Input
+              id="clipforge-project-id"
+              value={projectId}
+              onChange={(event) => setProjectId(event.target.value)}
+              placeholder="Paste the project ID from its project URL"
+              disabled={busy}
+            />
+            <p className="text-xs text-neutral-500">The project must already exist in your ClipForge workspace.</p>
           </div>
 
-          {/* Progress Stream Core Interface */}
-          <div className="space-y-5">
-            {/* Stage 1: Cloud Storage Upload */}
-            <div className="space-y-2">
-              <div className="flex justify-between font-bold">
-                <span className="text-neutral-400 uppercase">1. Multi-part Cloud Ingestion</span>
-                <span className={isUploading ? "text-amber-400 animate-pulse" : "text-neutral-500"}>
-                  {uploadProgress}%
-                </span>
+          <div className="space-y-2">
+            <Label htmlFor="clipforge-video">Source video</Label>
+            <Input
+              id="clipforge-video"
+              type="file"
+              accept="video/mp4,video/quicktime,video/x-matroska,video/webm"
+              disabled={busy}
+              onChange={(event) => setFile(event.target.files?.[0] || null)}
+            />
+            {file && (
+              <div className="flex items-center gap-2 text-xs text-neutral-400">
+                <Video className="h-4 w-4" />
+                <span className="truncate">{file.name}</span>
+                <span className="shrink-0">({(file.size / (1024 * 1024)).toFixed(1)} MB)</span>
               </div>
-              <Progress value={uploadProgress} className="h-1.5 bg-neutral-900" />
-            </div>
+            )}
+          </div>
 
-            {/* Stage 2: Background Processing Core Matrix */}
-            <div className="space-y-2">
-              <div className="flex justify-between font-bold">
-                <span className="text-neutral-400 uppercase">2. Render & Transcription Engine</span>
-                <span className={isProcessing ? "text-emerald-400 animate-pulse" : "text-neutral-500"}>
-                  {jobProgress}%
-                </span>
+          <Button onClick={startClipping} disabled={busy || !file || !projectId.trim()} className="w-full">
+            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
+            {busy ? "Submitting video..." : "Upload and generate clips"}
+          </Button>
+
+          {(job.status !== "idle" || uploadProgress > 0) && (
+            <div className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/40 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium">{job.stage}</span>
+                {job.status === "completed" ? <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                  : job.status === "failed" ? <AlertTriangle className="h-5 w-5 text-red-400" />
+                  : <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />}
               </div>
-              <Progress value={jobProgress} className="h-1.5 bg-neutral-900" />
+              <Progress value={job.status === "uploading" ? uploadProgress : job.progress} />
+              <p className="text-xs capitalize text-neutral-500">{job.status} · {job.status === "uploading" ? uploadProgress : job.progress}%</p>
+              {downloadUrl && (
+                <a href={downloadUrl} className="inline-flex items-center rounded-md bg-emerald-500 px-4 py-2 text-sm font-semibold text-black hover:bg-emerald-400">
+                  <Download className="mr-2 h-4 w-4" />
+                  Download generated clips
+                </a>
+              )}
             </div>
-          </div>
+          )}
 
-          {/* Bottom Operational Status Bar */}
-          <div className="border-t border-neutral-900/60 pt-4 flex items-center justify-between">
-            <span className="text-[10px] text-neutral-500 font-bold uppercase tracking-wider">
-              System Pipeline State:
-            </span>
-            
-            <div className="flex items-center gap-2">
-              {isUploading && (
-                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded border border-amber-500/20 bg-amber-500/10 text-amber-400 uppercase text-[10px] font-bold tracking-wider">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  <span>Uploading</span>
-                </div>
-              )}
-              {isProcessing && (
-                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-500/20 bg-emerald-500/10 text-emerald-400 uppercase text-[10px] font-bold tracking-wider">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  <span>Processing</span>
-                </div>
-              )}
-              {isCompleted && (
-                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-500/20 bg-emerald-500/10 text-emerald-400 uppercase text-[10px] font-bold tracking-wider">
-                  <CheckCircle2 className="h-3 w-3" />
-                  <span>Settled</span>
-                </div>
-              )}
-              {isFailed && (
-                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded border border-red-500/20 bg-red-500/10 text-red-400 uppercase text-[10px] font-bold tracking-wider">
-                  <AlertTriangle className="h-3 w-3" />
-                  <span>Disrupted</span>
-                </div>
-              )}
+          {error && (
+            <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+              {error}
             </div>
-          </div>
+          )}
         </CardContent>
       </Card>
     </div>
