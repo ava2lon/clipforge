@@ -16,7 +16,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
   const { data: job, error: jobError } = await supabase
     .from("jobs")
-    .select("id, project_id, status, progress, stage, worker_node_id, created_at, updated_at")
+    .select("id, project_id, status, progress, stage, worker_node_id, artifact_path, created_at, updated_at")
     .eq("id", id)
     .maybeSingle();
 
@@ -62,9 +62,25 @@ export async function GET(_request: Request, { params }: RouteContext) {
       : typeof metrics.stage === "string" ? metrics.stage
       : state === "PENDING" ? "Waiting in Ava2lon Studio queue" : "Processing in Ava2lon Studio";
 
+    let artifactPath = job.artifact_path as string | null;
+    if (status === "completed" && !artifactPath) {
+      try {
+        const artifact = await downloadStudioJob(job.worker_node_id);
+        const bytes = await artifact.arrayBuffer();
+        const path = `${user.id}/${job.project_id}/${job.id}.zip`;
+        const { error: storageError } = await supabase.storage
+          .from("generated-clips")
+          .upload(path, bytes, { contentType: "application/zip", upsert: true });
+        if (storageError) throw storageError;
+        artifactPath = path;
+      } catch (artifactError) {
+        console.error("Could not persist completed Studio artifact:", artifactError);
+      }
+    }
+
     const { error: updateError } = await supabase
       .from("jobs")
-      .update({ status, progress, stage })
+      .update({ status, progress, stage, ...(artifactPath ? { artifact_path: artifactPath } : {}) })
       .eq("id", job.id);
 
     if (updateError) {
@@ -79,7 +95,8 @@ export async function GET(_request: Request, { params }: RouteContext) {
       progress,
       stage,
       failureReason: remote.failure_reason || null,
-      downloadUrl: status === "completed" ? `/api/studio/jobs/${job.id}/download` : null,
+      downloadUrl: status === "completed" && artifactPath ? `/api/studio/jobs/${job.id}/download` : null,
+      artifactPersisted: Boolean(artifactPath),
       timestamps: { created: job.created_at, synchronized: new Date().toISOString() },
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

@@ -16,7 +16,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
   const { data: job, error: jobError } = await supabase
     .from("jobs")
-    .select("id, project_id, worker_node_id")
+    .select("id, project_id, worker_node_id, artifact_path")
     .eq("id", id)
     .maybeSingle();
 
@@ -33,6 +33,17 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
   if (projectError || !project) {
     return NextResponse.json({ error: "Job not found." }, { status: 404 });
+  }
+
+  if (job.artifact_path) {
+    const { data: signed, error: signingError } = await supabase.storage
+      .from("generated-clips")
+      .createSignedUrl(job.artifact_path, 60);
+    if (signingError || !signed?.signedUrl) {
+      console.error("Could not sign generated clip artifact:", signingError);
+      return NextResponse.json({ error: "Generated clips are stored but could not be accessed." }, { status: 500 });
+    }
+    return NextResponse.redirect(signed.signedUrl, { status: 302 });
   }
 
   try {
