@@ -19,7 +19,7 @@ interface JobStatus {
   error?: string;
 }
 
-const MAX_FILE_SIZE = 50 * 1024 * 1024;
+const MAX_FILE_SIZE = 50_000_000;
 const ALLOWED_TYPES = new Set(["video/mp4", "video/quicktime", "video/x-matroska", "video/webm"]);
 
 export function UploadWorkflow() {

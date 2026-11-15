@@ -11,7 +11,7 @@ interface IngestionInitPayload {
 }
 
 const SOURCE_BUCKET = "source-ingestion-buffers";
-const MAX_BYTE_CEILING = 50 * 1024 * 1024;
+const MAX_BYTE_CEILING = 50_000_000;
 const ALLOWED_MIME_TYPES = new Set([
   "video/mp4",
   "video/quicktime",

@@ -1,5 +1,5 @@
 -- ClipForge <-> Ava2lon Studio source upload integration.
--- Safe to run more than once. The 50 MiB cap matches Supabase Free's
+-- Safe to run more than once. The 50 MB cap matches Supabase Free's
 -- global upload ceiling; raise this bucket limit only after raising the
 -- project's global limit on a plan that supports larger files.
 
@@ -18,7 +18,7 @@ values (
   'source-ingestion-buffers',
   'source-ingestion-buffers',
   false,
-  52428800,
+  50000000,
   array['video/mp4', 'video/quicktime', 'video/x-matroska', 'video/webm']
 )
 on conflict (id) do update
