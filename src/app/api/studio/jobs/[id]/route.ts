@@ -1,0 +1,92 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { getStudioJob } from "@/services/ava2lon-studio";
+
+export const runtime = "nodejs";
+type RouteContext = { params: Promise<{ id: string }> };
+
+export async function GET(_request: Request, { params }: RouteContext) {
+  const { id } = await params;
+  const supabase = await createClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { data: job, error: jobError } = await supabase
+    .from("jobs")
+    .select("id, project_id, status, progress, stage, worker_node_id, created_at, updated_at")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (jobError || !job) {
+    return NextResponse.json({ error: "Job not found." }, { status: 404 });
+  }
+
+  const { data: project, error: projectError } = await supabase
+    .from("projects")
+    .select("id")
+    .eq("id", job.project_id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (projectError || !project) {
+    return NextResponse.json({ error: "Job not found." }, { status: 404 });
+  }
+
+  if (!job.worker_node_id) {
+    return NextResponse.json({
+      success: true,
+      jobId: job.id,
+      status: job.status,
+      progress: job.progress,
+      stage: job.stage,
+      downloadUrl: null,
+    }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  try {
+    const remote = await getStudioJob(job.worker_node_id);
+    const state = String(remote.state || "PENDING").toUpperCase();
+    const status = state === "COMPLETED" ? "completed"
+      : state === "FAILED" || state === "CANCELLED" ? "failed"
+      : state === "PENDING" ? "queued" : "processing";
+    const metrics = remote.metrics || {};
+    const reportedProgress = typeof metrics.progress === "number" ? metrics.progress : undefined;
+    const progress = status === "completed" ? 100
+      : status === "failed" ? 100
+      : reportedProgress ?? (status === "queued" ? 0 : Math.max(job.progress || 0, 5));
+    const stage = status === "completed" ? "Clips ready"
+      : status === "failed" ? (remote.failure_reason || "Studio processing failed")
+      : typeof metrics.stage === "string" ? metrics.stage
+      : state === "PENDING" ? "Waiting in Ava2lon Studio queue" : "Processing in Ava2lon Studio";
+
+    const { error: updateError } = await supabase
+      .from("jobs")
+      .update({ status, progress, stage })
+      .eq("id", job.id);
+
+    if (updateError) {
+      console.error("Failed to synchronize Studio job state:", updateError);
+    }
+
+    return NextResponse.json({
+      success: true,
+      jobId: job.id,
+      studioJobId: job.worker_node_id,
+      status,
+      progress,
+      stage,
+      failureReason: remote.failure_reason || null,
+      downloadUrl: status === "completed" ? `/api/studio/jobs/${job.id}/download` : null,
+      timestamps: { created: job.created_at, synchronized: new Date().toISOString() },
+    }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) {
+    console.error("Studio job status lookup failed:", error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Could not retrieve Studio job status.", retryable: true },
+      { status: 503, headers: { "Retry-After": "10", "Cache-Control": "no-store" } }
+    );
+  }
+}

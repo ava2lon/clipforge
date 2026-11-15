@@ -1,0 +1,113 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { submitAutoClipJob } from "@/services/ava2lon-studio";
+
+export const runtime = "nodejs";
+
+const SOURCE_BUCKET = "source-ingestion-buffers";
+const SOURCE_URL_TTL_SECONDS = 6 * 60 * 60;
+
+export async function POST(request: NextRequest) {
+  const supabase = await createClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  let body: { projectId?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+
+  const projectId = body.projectId?.trim();
+  if (!projectId) {
+    return NextResponse.json({ error: "projectId is required." }, { status: 400 });
+  }
+
+  const { data: project, error: projectError } = await supabase
+    .from("projects")
+    .select("id, workspace_id, storage_path")
+    .eq("id", projectId)
+    .eq("user_id", user.id)
+    .single();
+
+  if (projectError || !project) {
+    return NextResponse.json({ error: "Project not found or access denied." }, { status: 404 });
+  }
+
+  if (!project.storage_path) {
+    return NextResponse.json(
+      { error: "This project has no uploaded source video in Supabase Storage." },
+      { status: 422 }
+    );
+  }
+
+  const { data: signedAsset, error: signingError } = await supabase.storage
+    .from(SOURCE_BUCKET)
+    .createSignedUrl(project.storage_path, SOURCE_URL_TTL_SECONDS);
+
+  if (signingError || !signedAsset?.signedUrl) {
+    console.error("Failed to sign source video for Studio:", signingError);
+    return NextResponse.json({ error: "Could not create a temporary source-video URL." }, { status: 500 });
+  }
+
+  const { data: job, error: insertError } = await supabase
+    .from("jobs")
+    .insert({
+      project_id: project.id,
+      status: "queued",
+      progress: 0,
+      stage: "Submitting source to Ava2lon Studio",
+      eta_seconds: null,
+      worker_node_id: null,
+    })
+    .select("id")
+    .single();
+
+  if (insertError || !job) {
+    console.error("Failed to create ClipForge job record:", insertError);
+    return NextResponse.json({ error: "Could not create a job record." }, { status: 500 });
+  }
+
+  try {
+    const studioJob = await submitAutoClipJob(signedAsset.signedUrl);
+
+    const { error: updateError } = await supabase
+      .from("jobs")
+      .update({
+        worker_node_id: studioJob.job_id,
+        status: "processing",
+        progress: 5,
+        stage: "Queued in Ava2lon Studio",
+      })
+      .eq("id", job.id);
+
+    if (updateError) {
+      console.error("Studio accepted the job but ClipForge could not persist its ID:", updateError);
+      return NextResponse.json(
+        { error: "Studio accepted the job, but tracking could not be saved. Contact support with the job ID.", studioJobId: studioJob.job_id },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json(
+      { success: true, jobId: job.id, studioJobId: studioJob.job_id, status: "processing" },
+      { status: 202, headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    await supabase.from("jobs").update({
+      status: "failed",
+      progress: 100,
+      stage: "Ava2lon Studio submission failed",
+    }).eq("id", job.id);
+
+    console.error("Ava2lon Studio submission failed:", error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Studio submission failed." },
+      { status: 502 }
+    );
+  }
+}

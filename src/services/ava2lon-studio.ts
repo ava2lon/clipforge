@@ -1,0 +1,114 @@
+import "server-only";
+
+export interface StudioJobSubmission {
+  job_id: string;
+  status_url?: string;
+  download_url?: string;
+}
+
+export interface StudioJobStatus {
+  job_id: string;
+  state: "PENDING" | "RUNNING" | "FAILED" | "COMPLETED" | "CANCEL_REQUESTED" | "CANCELLED" | string;
+  metrics?: Record<string, unknown>;
+  failure_reason?: string | null;
+  download_url?: string;
+  download_token?: string | null;
+  [key: string]: unknown;
+}
+
+function studioConfig() {
+  const baseUrl = (process.env.AVA2LON_STUDIO_URL || "https://ava2lon-studio.hf.space").replace(/\/$/, "");
+  const apiKey = process.env.AVA2LON_STUDIO_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("AVA2LON_STUDIO_API_KEY is not configured on the server.");
+  }
+
+  const parsed = new URL(baseUrl);
+  if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
+    throw new Error("AVA2LON_STUDIO_URL must use HTTPS.");
+  }
+
+  return { baseUrl, apiKey };
+}
+
+async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs = 120_000): Promise<T> {
+  const { baseUrl, apiKey } = studioConfig();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const headers = new Headers(init.headers);
+    headers.set("Accept", "application/json");
+    headers.set("X-API-Key", apiKey);
+    if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+
+    const response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      headers,
+      signal: controller.signal,
+      cache: "no-store",
+      redirect: "error",
+    });
+
+    if (!response.ok) {
+      const contentType = response.headers.get("content-type") || "";
+      const detail = contentType.includes("application/json")
+        ? await response.json().catch(() => ({}))
+        : { message: (await response.text().catch(() => "")).slice(0, 500) };
+      const message = typeof detail === "object" && detail !== null
+        ? ("detail" in detail ? String(detail.detail) : "message" in detail ? String(detail.message) : JSON.stringify(detail))
+        : String(detail);
+      throw new Error(`Ava2lon Studio returned HTTP ${response.status}: ${message}`);
+    }
+
+    return await response.json() as T;
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(`Ava2lon Studio request timed out: ${path}`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export function submitAutoClipJob(mediaUrl: string): Promise<StudioJobSubmission> {
+  return studioRequest<StudioJobSubmission>("/clips", {
+    method: "POST",
+    body: JSON.stringify({ media: mediaUrl }),
+  });
+}
+
+export function getStudioJob(jobId: string): Promise<StudioJobStatus> {
+  return studioRequest<StudioJobStatus>(`/status/${encodeURIComponent(jobId)}`, { method: "GET" }, 30_000);
+}
+
+export async function downloadStudioJob(jobId: string): Promise<Response> {
+  const { baseUrl, apiKey } = studioConfig();
+  const status = await getStudioJob(jobId);
+  if (status.state !== "COMPLETED") {
+    throw new Error(`Studio job is not ready for download (state: ${status.state}).`);
+  }
+
+  const downloadUrl = status.download_url || `/download/${encodeURIComponent(jobId)}`;
+  const target = new URL(downloadUrl, baseUrl);
+  const expectedPath = `/download/${encodeURIComponent(jobId)}`;
+
+  if (target.origin !== new URL(baseUrl).origin || target.pathname !== expectedPath) {
+    throw new Error("Studio returned an unexpected download URL; refusing to proxy it.");
+  }
+
+  const response = await fetch(target, {
+    headers: { "X-API-Key": apiKey },
+    cache: "no-store",
+    redirect: "error",
+  });
+
+  if (!response.ok) {
+    throw new Error(`Studio artifact download failed with HTTP ${response.status}.`);
+  }
+  return response;
+}
