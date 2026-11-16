@@ -20,6 +20,7 @@ create table public.profiles (
   plan public.plan not null default 'Free',
   usage_quota_minutes integer not null default 30,
   used_minutes integer not null default 0,
+  reserved_minutes integer not null default 0 check (reserved_minutes >= 0),
   created_at timestamptz not null default now()
 );
 
@@ -118,8 +119,12 @@ create table public.jobs (
   eta_seconds integer,
   worker_node_id text,
   artifact_path text,
+  reserved_minutes integer not null default 0,
+  billed_minutes integer not null default 0,
+  source_duration_seconds numeric,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  constraint jobs_usage_minutes_nonnegative check (reserved_minutes >= 0 and billed_minutes >= 0)
 );
 
 create table public.studio_clip_edits (
@@ -137,6 +142,17 @@ create table public.studio_clip_edits (
   primary key (job_id, edit_id)
 );
 
+create table public.studio_usage_reservations (
+  job_id uuid primary key references public.jobs(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  reserved_minutes integer not null default 0 check (reserved_minutes >= 0),
+  billed_minutes integer not null default 0 check (billed_minutes >= 0),
+  state text not null default 'RESERVED'
+    check (state in ('RESERVED', 'SETTLED', 'RELEASED')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create index teams_owner_id_idx on public.teams (owner_id);
 create index team_members_user_id_idx on public.team_members (user_id);
 create index projects_team_id_idx on public.projects (team_id);
@@ -146,6 +162,7 @@ create index jobs_project_created_idx on public.jobs (project_id, created_at des
 create index jobs_worker_node_id_idx on public.jobs (worker_node_id) where worker_node_id is not null;
 create index studio_clip_edits_project_id_idx on public.studio_clip_edits (project_id);
 create index studio_clip_edits_user_updated_idx on public.studio_clip_edits (user_id, updated_at desc);
+create index studio_usage_reservations_user_state_idx on public.studio_usage_reservations (user_id, state, created_at desc);
 
 alter table public.profiles enable row level security;
 alter table public.teams enable row level security;
@@ -154,6 +171,9 @@ alter table public.projects enable row level security;
 alter table public.clips enable row level security;
 alter table public.jobs enable row level security;
 alter table public.studio_clip_edits enable row level security;
+alter table public.studio_usage_reservations enable row level security;
+revoke all on public.studio_usage_reservations from anon, authenticated;
+grant all on public.studio_usage_reservations to service_role;
 
 grant select, insert, update, delete on public.profiles to authenticated;
 grant select, insert, update, delete on public.teams to authenticated;
@@ -355,3 +375,128 @@ with check (
       and p.user_id = (select auth.uid())
   )
 );
+
+-- Server-only, atomic quota reservation and settlement.
+-- The functions are exposed through public RPC but executable only by service_role.
+create or replace function public.reserve_clipforge_job_quota(p_user_id uuid, p_job_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_quota integer;
+  v_used integer;
+  v_reserved integer;
+  v_amount integer;
+  v_existing public.studio_usage_reservations%rowtype;
+begin
+  select * into v_existing
+  from public.studio_usage_reservations
+  where job_id = p_job_id
+  for update;
+
+  if found then
+    if v_existing.user_id <> p_user_id or v_existing.state <> 'RESERVED' then
+      raise exception 'Job quota reservation is not active';
+    end if;
+    return v_existing.reserved_minutes;
+  end if;
+
+  if not exists (
+    select 1 from public.jobs j
+    join public.projects p on p.id = j.project_id
+    where j.id = p_job_id and p.user_id = p_user_id
+  ) then
+    raise exception 'Job does not belong to this user';
+  end if;
+
+  select usage_quota_minutes, used_minutes, reserved_minutes
+    into v_quota, v_used, v_reserved
+  from public.profiles where id = p_user_id for update;
+
+  if not found then raise exception 'Usage profile not found'; end if;
+
+  if v_quota > 0 then
+    v_amount := greatest(0, v_quota - v_used - v_reserved);
+    if v_amount <= 0 then raise exception 'USAGE_QUOTA_EXCEEDED'; end if;
+  else
+    v_amount := 0;
+  end if;
+
+  insert into public.studio_usage_reservations(job_id, user_id, reserved_minutes, state)
+  values (p_job_id, p_user_id, v_amount, 'RESERVED');
+
+  update public.profiles set reserved_minutes = reserved_minutes + v_amount where id = p_user_id;
+  update public.jobs set reserved_minutes = v_amount where id = p_job_id;
+  return v_amount;
+end;
+$$;
+
+create or replace function public.settle_clipforge_job_quota(
+  p_user_id uuid, p_job_id uuid, p_source_duration_seconds numeric, p_completed boolean
+)
+returns table (billed_minutes integer, released_minutes integer, reservation_state text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_reservation public.studio_usage_reservations%rowtype;
+  v_actual integer := 0;
+begin
+  if p_source_duration_seconds is not null and p_source_duration_seconds < 0 then
+    raise exception 'Source duration cannot be negative';
+  end if;
+
+  select * into v_reservation
+  from public.studio_usage_reservations
+  where job_id = p_job_id and user_id = p_user_id
+  for update;
+
+  if not found then raise exception 'Job quota reservation not found'; end if;
+
+  if v_reservation.state <> 'RESERVED' then
+    return query select v_reservation.billed_minutes,
+      v_reservation.reserved_minutes - v_reservation.billed_minutes,
+      v_reservation.state;
+    return;
+  end if;
+
+  if p_completed then
+    if p_source_duration_seconds is null then
+      raise exception 'Completed job is missing verified source duration';
+    end if;
+    v_actual := ceil(p_source_duration_seconds / 60.0)::integer;
+    if v_reservation.reserved_minutes > 0 and v_actual > v_reservation.reserved_minutes then
+      raise exception 'Verified source duration exceeds reserved quota';
+    end if;
+  end if;
+
+  update public.profiles
+  set reserved_minutes = greatest(0, reserved_minutes - v_reservation.reserved_minutes),
+      used_minutes = used_minutes + v_actual
+  where id = p_user_id;
+
+  update public.jobs
+  set reserved_minutes = 0, billed_minutes = v_actual,
+      source_duration_seconds = p_source_duration_seconds
+  where id = p_job_id;
+
+  update public.studio_usage_reservations
+  set billed_minutes = v_actual,
+      state = case when p_completed then 'SETTLED' else 'RELEASED' end,
+      updated_at = now()
+  where job_id = p_job_id;
+
+  return query select v_actual, v_reservation.reserved_minutes - v_actual,
+    case when p_completed then 'SETTLED'::text else 'RELEASED'::text end;
+end;
+$$;
+
+alter function public.reserve_clipforge_job_quota(uuid, uuid) owner to postgres;
+alter function public.settle_clipforge_job_quota(uuid, uuid, numeric, boolean) owner to postgres;
+revoke all on function public.reserve_clipforge_job_quota(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.settle_clipforge_job_quota(uuid, uuid, numeric, boolean) from public, anon, authenticated;
+grant execute on function public.reserve_clipforge_job_quota(uuid, uuid) to service_role;
+grant execute on function public.settle_clipforge_job_quota(uuid, uuid, numeric, boolean) to service_role;
