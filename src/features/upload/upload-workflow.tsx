@@ -198,7 +198,7 @@ export function UploadWorkflow() {
       const submitResponse = await fetch("/api/studio/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition }),
+        body: JSON.stringify({ projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup }),
       });
       const submitPayload = await submitResponse.json();
       if (!submitResponse.ok) throw new Error(submitPayload.error || "Could not submit clipping job.");
