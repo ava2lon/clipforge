@@ -31,6 +31,7 @@ export function UploadWorkflow() {
   const [sourceMode, setSourceMode] = useState<"upload" | "url">("upload");
   const [sourceUrl, setSourceUrl] = useState("");
   const [clipPrompt, setClipPrompt] = useState("");
+  const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9">("9:16");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [job, setJob] = useState<JobStatus>({ status: "idle", progress: 0, stage: "Ready for video" });
   const [jobId, setJobId] = useState<string | null>(null);
@@ -124,7 +125,7 @@ export function UploadWorkflow() {
         const response = await fetch("/api/studio/jobs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined }),
+          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio }),
         });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "Could not submit source URL.");
@@ -194,7 +195,7 @@ export function UploadWorkflow() {
       const submitResponse = await fetch("/api/studio/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined }),
+        body: JSON.stringify({ projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio }),
       });
       const submitPayload = await submitResponse.json();
       if (!submitResponse.ok) throw new Error(submitPayload.error || "Could not submit clipping job.");
@@ -308,6 +309,21 @@ export function UploadWorkflow() {
             <p className="text-xs text-neutral-500">
               Focus discovery on transcript topics. Leave blank for automatic highlight selection.
             </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="clipforge-aspect-ratio">Output format</Label>
+            <select
+              id="clipforge-aspect-ratio"
+              value={aspectRatio}
+              onChange={(event) => setAspectRatio(event.target.value as "9:16" | "1:1" | "16:9")}
+              disabled={busy}
+              className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60"
+            >
+              <option value="9:16">9:16 · Vertical (Shorts / Reels / TikTok)</option>
+              <option value="1:1">1:1 · Square</option>
+              <option value="16:9">16:9 · Landscape</option>
+            </select>
           </div>
 
           <Button onClick={startClipping} disabled={busy || !projectId.trim() || (sourceMode === "upload" ? !file : !sourceUrl.trim())} className="w-full">
