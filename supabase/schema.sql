@@ -458,7 +458,7 @@ begin
 
   if v_reservation.state <> 'RESERVED' then
     return query select v_reservation.billed_minutes,
-      v_reservation.reserved_minutes - v_reservation.billed_minutes,
+      greatest(0, v_reservation.reserved_minutes - v_reservation.billed_minutes),
       v_reservation.state;
     return;
   end if;
@@ -489,7 +489,7 @@ begin
       updated_at = now()
   where job_id = p_job_id;
 
-  return query select v_actual, v_reservation.reserved_minutes - v_actual,
+  return query select v_actual, greatest(0, v_reservation.reserved_minutes - v_actual),
     case when p_completed then 'SETTLED'::text else 'RELEASED'::text end;
 end;
 $$;
