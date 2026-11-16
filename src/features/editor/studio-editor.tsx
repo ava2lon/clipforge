@@ -187,7 +187,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
       const settings = {
         trim_start: trimStart,
         trim_end: trimEnd,
-        captions,
+        captions: captions.filter((caption) => caption.text.trim().length > 0),
         aspect_ratio: aspectRatio,
         caption_style: captionStyle,
         caption_position: captionPosition,
