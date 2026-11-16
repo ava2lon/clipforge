@@ -4,7 +4,26 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Scissors } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { StudioManifest, StudioManifestClip } from "@/services/ava2lon-studio";
+
+type StudioManifestCaption = { start: number; end: number; text: string };
+type StudioManifestClip = {
+  name: string;
+  start: number;
+  end: number;
+  duration: number;
+  score: number;
+  virality_score: number;
+  transcript: string;
+  captions: StudioManifestCaption[];
+  score_factors?: Record<string, number>;
+  score_reasons?: string[];
+};
+type StudioManifest = {
+  job_id: string;
+  source_duration_seconds: number;
+  clips: StudioManifestClip[];
+  analysis?: Record<string, unknown>;
+};
 
 export function StudioEditor({ jobId }: { jobId: string }) {
   const [manifest, setManifest] = useState<StudioManifest | null>(null);
