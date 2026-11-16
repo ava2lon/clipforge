@@ -173,7 +173,12 @@ alter table public.jobs enable row level security;
 alter table public.studio_clip_edits enable row level security;
 alter table public.studio_usage_reservations enable row level security;
 revoke all on public.studio_usage_reservations from anon, authenticated;
+grant select on public.studio_usage_reservations to authenticated;
 grant all on public.studio_usage_reservations to service_role;
+create policy "ClipForge usage reservations owner read"
+on public.studio_usage_reservations
+for select to authenticated
+using (user_id = (select auth.uid()));
 
 grant select, insert, update, delete on public.profiles to authenticated;
 grant select, insert, update, delete on public.teams to authenticated;
@@ -212,10 +217,32 @@ with check (
   )
 );
 
-create policy "ClipForge project owner access" on public.projects
-for all to authenticated
+create policy "ClipForge project owner select" on public.projects
+for select to authenticated
+using (user_id = (select auth.uid()));
+
+create policy "ClipForge project owner insert" on public.projects
+for insert to authenticated
+with check (user_id = (select auth.uid()));
+
+create policy "ClipForge project owner update" on public.projects
+for update to authenticated
 using (user_id = (select auth.uid()))
 with check (user_id = (select auth.uid()));
+
+create policy "ClipForge project owner delete without active quota reservation" on public.projects
+for delete to authenticated
+using (
+  user_id = (select auth.uid())
+  and not exists (
+    select 1
+    from public.jobs j
+    join public.studio_usage_reservations r on r.job_id = j.id
+    where j.project_id = projects.id
+      and r.user_id = (select auth.uid())
+      and r.state = 'RESERVED'
+  )
+);
 
 create policy "ClipForge clip owner access" on public.clips
 for all to authenticated
@@ -234,8 +261,28 @@ with check (
   )
 );
 
-create policy "ClipForge job owner access" on public.jobs
-for all to authenticated
+create policy "ClipForge job owner select" on public.jobs
+for select to authenticated
+using (
+  exists (
+    select 1 from public.projects p
+    where p.id = jobs.project_id
+      and p.user_id = (select auth.uid())
+  )
+);
+
+create policy "ClipForge job owner insert" on public.jobs
+for insert to authenticated
+with check (
+  exists (
+    select 1 from public.projects p
+    where p.id = jobs.project_id
+      and p.user_id = (select auth.uid())
+  )
+);
+
+create policy "ClipForge job owner update" on public.jobs
+for update to authenticated
 using (
   exists (
     select 1 from public.projects p
@@ -248,6 +295,22 @@ with check (
     select 1 from public.projects p
     where p.id = jobs.project_id
       and p.user_id = (select auth.uid())
+  )
+);
+
+create policy "ClipForge job owner delete without active quota reservation" on public.jobs
+for delete to authenticated
+using (
+  exists (
+    select 1 from public.projects p
+    where p.id = jobs.project_id
+      and p.user_id = (select auth.uid())
+  )
+  and not exists (
+    select 1 from public.studio_usage_reservations r
+    where r.job_id = jobs.id
+      and r.user_id = (select auth.uid())
+      and r.state = 'RESERVED'
   )
 );
 
