@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useMemo, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { AlertTriangle, CheckCircle2, Download, Loader2, UploadCloud, Video } from "lucide-react";
@@ -493,6 +495,11 @@ export function UploadWorkflow() {
                   <Download className="mr-2 h-4 w-4" />
                   Download generated clips
                 </a>
+              )}
+              {job.status === "completed" && jobId && (
+                <Link href={`/dashboard/studio/${jobId}/editor`} className="ml-2 inline-flex items-center rounded-md border border-neutral-700 px-4 py-2 text-sm font-semibold text-neutral-100 hover:border-emerald-500 hover:text-emerald-300">
+                  Open Studio editor
+                </Link>
               )}
             </div>
           )}
