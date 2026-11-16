@@ -224,7 +224,7 @@ export function DashboardOverview() {
             <div>
               <div className="mb-2 flex justify-between text-xs font-mono text-neutral-400">
                 <span>AI Ingestion Compute Minutes</span>
-                <span>{profile?.used_minutes || 0} used / {profile?.usage_quota_minutes || "∞"} min</span>
+                <span>{profile ? `${profile.used_minutes} used / ${profile.usage_quota_minutes > 0 ? profile.usage_quota_minutes : "∞"} min` : "Usage unavailable"}</span>
               </div>
               <Progress value={quotaPercentage} className="h-2 bg-neutral-900" />
               {profile && profile.reserved_minutes > 0 && (
