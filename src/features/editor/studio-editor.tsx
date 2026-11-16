@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Scissors, Sparkles } from "lucide-react";
+import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Plus, Scissors, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 type StudioManifestCaption = { start: number; end: number; text: string };
@@ -233,6 +233,24 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     }));
   };
 
+  const addCaptionAtPlayhead = () => {
+    const max = duration || clip?.duration || 0;
+    if (max < 0.05) return;
+    const start = Math.max(0, Math.min(max - 0.05, currentTime));
+    const end = Math.min(max, start + Math.min(0.8, max - start));
+    setCaptions((items) => {
+      const next = [...items, { start, end, text: "New word" }].sort((a, b) => a.start - b.start);
+      const index = next.findIndex((item) => item.start === start && item.end === end && item.text === "New word");
+      setSelectedCaption(Math.max(0, index));
+      return next;
+    });
+  };
+
+  const removeSelectedCaption = () => {
+    setCaptions((items) => items.filter((_, index) => index !== selectedCaption));
+    setSelectedCaption((index) => Math.max(0, Math.min(index, captions.length - 2)));
+  };
+
   const renderEditedClip = async () => {
     if (!clip) return;
     setSaving(true);
@@ -340,6 +358,46 @@ export function StudioEditor({ jobId }: { jobId: string }) {
               </label>
             </div>
             <p className="mt-2 text-[11px] text-neutral-500">The selected range is rendered into a new MP4; the original generated clip remains unchanged.</p>
+          </section>
+
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-white">Caption timeline</h2>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={addCaptionAtPlayhead}><Plus className="mr-1 h-3.5 w-3.5" />Add word</Button>
+                <Button size="sm" variant="outline" disabled={!captions.length} onClick={removeSelectedCaption}><Trash2 className="mr-1 h-3.5 w-3.5" />Remove selected</Button>
+              </div>
+            </div>
+            <div className="mb-2 flex justify-between font-mono text-[10px] text-neutral-500">
+              <span>0.00s</span><span>{((duration || clip.duration) / 2).toFixed(2)}s</span><span>{(duration || clip.duration).toFixed(2)}s</span>
+            </div>
+            <div className="relative h-16 overflow-hidden rounded-md border border-neutral-800 bg-neutral-900" onClick={(event) => {
+              const bounds = event.currentTarget.getBoundingClientRect();
+              const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+              seek(fraction * (duration || clip.duration));
+            }}>
+              <div className="absolute inset-y-0 bg-emerald-500/10" style={{ left: `${(trimStart / (duration || clip.duration)) * 100}%`, width: `${((trimEnd - trimStart) / (duration || clip.duration)) * 100}%` }} />
+              {captions.map((caption, index) => {
+                const total = duration || clip.duration;
+                const left = Math.max(0, Math.min(100, (caption.start / total) * 100));
+                const width = Math.max(0.8, Math.min(100 - left, ((caption.end - caption.start) / total) * 100));
+                return (
+                  <button
+                    key={`timeline-${index}-${caption.start}`}
+                    type="button"
+                    title={`${caption.text} · ${caption.start.toFixed(2)}–${caption.end.toFixed(2)}s`}
+                    aria-label={`Select caption ${index + 1}: ${caption.text}`}
+                    onClick={(event) => { event.stopPropagation(); setSelectedCaption(index); seek(caption.start); }}
+                    className={`absolute top-2 h-12 overflow-hidden rounded px-1 text-left text-[9px] font-medium text-neutral-950 ${selectedCaption === index ? "bg-emerald-300 ring-2 ring-white" : "bg-emerald-600 hover:bg-emerald-400"}`}
+                    style={{ left: `${left}%`, width: `${width}%` }}
+                  >{caption.text}</button>
+                );
+              })}
+              <div className="pointer-events-none absolute inset-y-0 z-10 w-px bg-white" style={{ left: `${((currentTime / (duration || clip.duration)) * 100)}%` }}>
+                <div className="absolute -left-1 top-0 h-2 w-2 rounded-full bg-white" />
+              </div>
+            </div>
+            <p className="mt-2 text-[10px] text-neutral-500">Select a word block to seek and edit its timing below. Click empty track space to move the playhead.</p>
           </section>
 
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
