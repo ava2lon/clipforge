@@ -278,7 +278,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
       );
       const saved = await savedResponse.json();
       if (!savedResponse.ok) throw new Error(saved.error || "Could not save this edit.");
-      setEditState({ edit_id: saved.edit_id, state: "SAVED" });
+      setEditState({ edit_id: saved.edit_id, state: "SAVED", persistenceWarning: saved.persistenceWarning || null });
 
       const renderResponse = await fetch(
         `/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(saved.edit_id)}`,
