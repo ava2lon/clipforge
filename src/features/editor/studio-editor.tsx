@@ -29,6 +29,20 @@ type EditState = {
   state: "SAVED" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
   failure_reason?: string | null;
 };
+type SavedEdit = EditState & {
+  clip_name: string;
+  settings: {
+    trim_start: number;
+    trim_end: number;
+    captions: StudioManifestCaption[];
+    aspect_ratio: "9:16" | "1:1" | "16:9";
+    caption_style: "karaoke" | "bold" | "minimal";
+    caption_position: "top" | "center" | "bottom";
+    transition: "none" | "fade";
+    transition_duration: number;
+    brand_template: "classic" | "creator" | "clean" | "neon";
+  };
+};
 
 export function StudioEditor({ jobId }: { jobId: string }) {
   const [manifest, setManifest] = useState<StudioManifest | null>(null);
@@ -98,6 +112,36 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setTransitionDuration(0.5);
     setPlaying(false);
   }, [clip?.name]);
+
+  useEffect(() => {
+    if (!clip) return;
+    let active = true;
+    fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}/edits`, { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Could not load saved editor versions.");
+        return payload as { edits: SavedEdit[] };
+      })
+      .then((payload) => {
+        if (!active) return;
+        const saved = payload.edits.find((item) => item.clip_name === clip.name);
+        if (!saved) return;
+        setTrimStart(saved.settings.trim_start);
+        setTrimEnd(saved.settings.trim_end);
+        setCaptions(saved.settings.captions || []);
+        setAspectRatio(saved.settings.aspect_ratio);
+        setCaptionStyle(saved.settings.caption_style);
+        setCaptionPosition(saved.settings.caption_position);
+        setTransition(saved.settings.transition);
+        setTransitionDuration(saved.settings.transition_duration);
+        setBrandTemplate(saved.settings.brand_template);
+        setEditState(saved);
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Could not load saved editor versions.");
+      });
+    return () => { active = false; };
+  }, [clip?.name, jobId]);
 
   useEffect(() => {
     if (!editState || !["QUEUED", "RUNNING"].includes(editState.state)) return;
@@ -311,7 +355,10 @@ export function StudioEditor({ jobId }: { jobId: string }) {
             </section>
           )}
           {editState && ["SAVED", "QUEUED", "RUNNING"].includes(editState.state) && (
-            <div className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-950 p-3 text-sm text-neutral-300"><Loader2 className="h-4 w-4 animate-spin text-emerald-400" />{editState.state === "SAVED" ? "Saved edit…" : editState.state === "QUEUED" ? "Queued for rendering…" : "Rendering edited MP4…"}</div>
+            <div className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-950 p-3 text-sm text-neutral-300">
+              {editState.state === "SAVED" ? <Sparkles className="h-4 w-4 text-emerald-400" /> : <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />}
+              {editState.state === "SAVED" ? "Saved edit version. Render it when ready." : editState.state === "QUEUED" ? "Queued for rendering…" : "Rendering edited MP4…"}
+            </div>
           )}
           {editState?.state === "FAILED" && <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-300">Render failed: {editState.failure_reason || "Unknown rendering error"}</div>}
         </section>
