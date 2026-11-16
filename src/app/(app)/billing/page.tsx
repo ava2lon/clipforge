@@ -40,8 +40,10 @@ export default async function BillingPage() {
     .eq("id", user.id)
     .maybeSingle();
 
-  const validUsage = Number.isFinite(profile?.used_minutes) ? Math.max(0, profile.used_minutes) : 0;
-  const validQuota = Number.isFinite(profile?.usage_quota_minutes) ? profile.usage_quota_minutes : 0;
+  const rawUsage = profile?.used_minutes;
+  const rawQuota = profile?.usage_quota_minutes;
+  const validUsage = typeof rawUsage === "number" && Number.isFinite(rawUsage) ? Math.max(0, rawUsage) : 0;
+  const validQuota = typeof rawQuota === "number" && Number.isFinite(rawQuota) ? rawQuota : 0;
   const unlimited = validQuota <= 0;
   const remaining = unlimited ? null : Math.max(0, validQuota - validUsage);
   const progress = unlimited ? 0 : Math.min(100, (validUsage / Math.max(1, validQuota)) * 100);
