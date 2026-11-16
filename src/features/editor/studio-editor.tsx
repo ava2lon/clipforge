@@ -222,6 +222,17 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setCaptions((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, text: value } : item));
   };
 
+  const updateCaptionTiming = (index: number, field: "start" | "end", value: number) => {
+    if (!Number.isFinite(value)) return;
+    const bounded = Math.max(0, Math.min(duration || clip?.duration || 0, value));
+    setCaptions((items) => items.map((item, itemIndex) => {
+      if (itemIndex !== index) return item;
+      return field === "start"
+        ? { ...item, start: Math.min(bounded, Math.max(0, item.end - 0.02)) }
+        : { ...item, end: Math.max(bounded, item.start + 0.02) };
+    }));
+  };
+
   const renderEditedClip = async () => {
     if (!clip) return;
     setSaving(true);
@@ -336,9 +347,11 @@ export function StudioEditor({ jobId }: { jobId: string }) {
             {captions.length ? (
               <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
                 {captions.map((caption, index) => (
-                  <div key={`${caption.start}-${index}`} className={`grid grid-cols-[4.2rem_minmax(0,1fr)] items-center gap-2 rounded-md border p-2 ${selectedCaption === index ? "border-emerald-500/50 bg-emerald-500/5" : "border-neutral-800"}`}>
-                    <button type="button" onClick={() => { setSelectedCaption(index); seek(caption.start); }} className="text-left font-mono text-[10px] text-neutral-500">{caption.start.toFixed(2)}s</button>
-                    <input aria-label={`Caption word ${index + 1}`} maxLength={100} value={caption.text} onFocus={() => setSelectedCaption(index)} onChange={(event) => updateCaption(index, event.target.value)} className="w-full rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-emerald-500" />
+                  <div key={`${caption.start}-${index}`} className={`grid grid-cols-[2.8rem_4rem_4rem_minmax(0,1fr)] items-center gap-2 rounded-md border p-2 ${selectedCaption === index ? "border-emerald-500/50 bg-emerald-500/5" : "border-neutral-800"}`}>
+                    <button type="button" onClick={() => { setSelectedCaption(index); seek(caption.start); }} className="text-left font-mono text-[10px] text-neutral-500">Word {index + 1}</button>
+                    <input aria-label={`Caption word ${index + 1} start time`} type="number" min={0} max={duration || clip.duration} step={0.05} value={caption.start} onFocus={() => setSelectedCaption(index)} onChange={(event) => updateCaptionTiming(index, "start", Number(event.target.value))} className="w-full rounded border border-neutral-800 bg-neutral-900 px-1 py-1 text-[10px] text-neutral-300 outline-none focus:border-emerald-500" />
+                    <input aria-label={`Caption word ${index + 1} end time`} type="number" min={0} max={duration || clip.duration} step={0.05} value={caption.end} onFocus={() => setSelectedCaption(index)} onChange={(event) => updateCaptionTiming(index, "end", Number(event.target.value))} className="w-full rounded border border-neutral-800 bg-neutral-900 px-1 py-1 text-[10px] text-neutral-300 outline-none focus:border-emerald-500" />
+                    <input aria-label={`Caption word ${index + 1} text`} maxLength={100} value={caption.text} onFocus={() => setSelectedCaption(index)} onChange={(event) => updateCaption(index, event.target.value)} className="w-full rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-emerald-500" />
                   </div>
                 ))}
               </div>
