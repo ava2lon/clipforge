@@ -46,11 +46,13 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       failure_reason: result.failure_reason || null,
       updated_at: new Date().toISOString(),
     }, { onConflict: "job_id,edit_id" });
-    if (persistError) {
-      console.error("Could not persist Studio edit metadata:", persistError);
-      return NextResponse.json({ error: "The edit was created but its durable metadata could not be saved. Retry saving the edit." }, { status: 503 });
-    }
-    return NextResponse.json(result, { status: 201, headers: { "Cache-Control": "no-store" } });
+    if (persistError) console.error("Could not persist Studio edit metadata; using temporary backend state:", persistError);
+    return NextResponse.json({
+      ...result,
+      persistenceWarning: persistError
+        ? "The durable edit-storage migration is not applied yet. This edit will remain in temporary Studio storage until it is applied."
+        : null,
+    }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Studio edit save failed:", error);
     return NextResponse.json(
