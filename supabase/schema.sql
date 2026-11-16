@@ -143,7 +143,8 @@ create table public.studio_clip_edits (
 );
 
 create table public.studio_usage_reservations (
-  job_id uuid primary key references public.jobs(id) on delete cascade,
+  id uuid primary key default gen_random_uuid(),
+  job_id uuid unique references public.jobs(id) on delete set null,
   user_id uuid not null references auth.users(id) on delete cascade,
   reserved_minutes integer not null default 0 check (reserved_minutes >= 0),
   billed_minutes integer not null default 0 check (billed_minutes >= 0),
