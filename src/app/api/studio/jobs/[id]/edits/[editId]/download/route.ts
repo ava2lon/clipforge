@@ -24,8 +24,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
   const { data: saved, error: editError } = await supabase.from("studio_clip_edits")
     .select("artifact_path, state").eq("job_id", job.id).eq("edit_id", editId).maybeSingle();
   if (editError) {
-    console.error("Could not read durable Studio edit metadata:", editError);
-    return NextResponse.json({ error: "Could not retrieve this edit's storage record." }, { status: 503 });
+    console.error("Could not read durable Studio edit metadata; using temporary backend download:", editError);
   }
   if (saved?.artifact_path) {
     const { data: signed, error: signingError } = await supabase.storage
