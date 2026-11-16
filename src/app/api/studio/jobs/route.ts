@@ -28,7 +28,11 @@ export async function POST(request: NextRequest) {
   const aspectRatio = body.aspectRatio || "9:16";
   const captionStyle = body.captionStyle || "karaoke";
   const captionPosition = body.captionPosition || "bottom";
-  const audioCleanup = body.audioCleanup ?? true;\n  const transition = body.transition || "none";\n  const transitionDuration = body.transitionDuration ?? 0.5;\n  if (!["none", "fade"].includes(transition)) return NextResponse.json({ error: "Transition must be none or fade." }, { status: 400 });\n  if (typeof transitionDuration !== "number" || !Number.isFinite(transitionDuration) || transitionDuration < 0 || transitionDuration > 1.5) return NextResponse.json({ error: "Transition duration must be between 0 and 1.5 seconds." }, { status: 400 });
+  const audioCleanup = body.audioCleanup ?? true;
+  const transition = body.transition || "none";
+  const transitionDuration = body.transitionDuration ?? 0.5;
+  if (!["none", "fade"].includes(transition)) return NextResponse.json({ error: "Transition must be none or fade." }, { status: 400 });
+  if (typeof transitionDuration !== "number" || !Number.isFinite(transitionDuration) || transitionDuration < 0 || transitionDuration > 1.5) return NextResponse.json({ error: "Transition duration must be between 0 and 1.5 seconds." }, { status: 400 });
   if (typeof audioCleanup !== "boolean") {
     return NextResponse.json({ error: "audioCleanup must be a boolean." }, { status: 400 });
   }
