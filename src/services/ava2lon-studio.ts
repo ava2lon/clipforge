@@ -172,3 +172,70 @@ export async function getStudioClip(jobId: string, filename: string, range?: str
   }
   return response;
 }
+
+
+export interface StudioClipEditCaption {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface StudioClipEditSettings {
+  trim_start: number;
+  trim_end: number;
+  captions: StudioClipEditCaption[];
+  aspect_ratio: "9:16" | "1:1" | "16:9";
+  caption_style: "karaoke" | "bold" | "minimal";
+  caption_position: "top" | "center" | "bottom";
+  transition: "none" | "fade";
+  transition_duration: number;
+  brand_template: "classic" | "creator" | "clean" | "neon";
+}
+
+export interface StudioClipEditStatus {
+  edit_id: string;
+  job_id: string;
+  clip_name: string;
+  state: "SAVED" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+  failure_reason?: string | null;
+  output_filename?: string;
+  updated_at: number;
+}
+
+export function saveStudioClipEdit(
+  jobId: string,
+  filename: string,
+  settings: StudioClipEditSettings,
+): Promise<StudioClipEditStatus> {
+  return studioRequest<StudioClipEditStatus>(
+    `/edit/${encodeURIComponent(jobId)}/${encodeURIComponent(filename)}`,
+    { method: "POST", body: JSON.stringify(settings) },
+    30_000,
+  );
+}
+
+export function renderStudioClipEdit(jobId: string, editId: string): Promise<StudioClipEditStatus> {
+  return studioRequest<StudioClipEditStatus>(
+    `/edit/${encodeURIComponent(jobId)}/${encodeURIComponent(editId)}/render`,
+    { method: "POST" },
+    30_000,
+  );
+}
+
+export function getStudioClipEdit(jobId: string, editId: string): Promise<StudioClipEditStatus> {
+  return studioRequest<StudioClipEditStatus>(
+    `/edit/${encodeURIComponent(jobId)}/${encodeURIComponent(editId)}`,
+    { method: "GET" },
+    30_000,
+  );
+}
+
+export async function downloadStudioClipEdit(jobId: string, editId: string): Promise<Response> {
+  const { baseUrl, apiKey } = studioConfig();
+  const response = await fetch(
+    `${baseUrl}/edit/${encodeURIComponent(jobId)}/${encodeURIComponent(editId)}/download`,
+    { headers: { "X-API-Key": apiKey, "Accept": "video/mp4" }, cache: "no-store", redirect: "error" },
+  );
+  if (!response.ok) throw new Error(`Edited export download failed with HTTP ${response.status}.`);
+  return response;
+}
