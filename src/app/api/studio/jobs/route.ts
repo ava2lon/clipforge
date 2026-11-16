@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string };
+  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string };
   try {
     body = await request.json();
   } catch {
@@ -26,6 +26,14 @@ export async function POST(request: NextRequest) {
   const mediaUrl = body.mediaUrl?.trim();
   const clipPrompt = body.clipPrompt?.trim();
   const aspectRatio = body.aspectRatio || "9:16";
+  const captionStyle = body.captionStyle || "karaoke";
+  const captionPosition = body.captionPosition || "bottom";
+  if (!["karaoke", "bold", "minimal"].includes(captionStyle)) {
+    return NextResponse.json({ error: "Caption style must be karaoke, bold, or minimal." }, { status: 400 });
+  }
+  if (!["top", "center", "bottom"].includes(captionPosition)) {
+    return NextResponse.json({ error: "Caption position must be top, center, or bottom." }, { status: 400 });
+  }
   if (!["9:16", "1:1", "16:9"].includes(aspectRatio)) {
     return NextResponse.json({ error: "Output format must be 9:16, 1:1, or 16:9." }, { status: 400 });
   }
@@ -98,7 +106,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio);
+    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom");
 
     const { error: updateError } = await supabase
       .from("jobs")
