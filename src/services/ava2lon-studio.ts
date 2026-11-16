@@ -124,3 +124,51 @@ export async function downloadStudioJob(jobId: string): Promise<Response> {
   }
   return response;
 }
+
+
+export interface StudioManifestCaption {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface StudioManifestClip {
+  name: string;
+  start: number;
+  end: number;
+  duration: number;
+  score: number;
+  virality_score: number;
+  transcript: string;
+  captions: StudioManifestCaption[];
+  score_factors?: Record<string, number>;
+  score_reasons?: string[];
+}
+
+export interface StudioManifest {
+  job_id: string;
+  source_duration_seconds: number;
+  clips: StudioManifestClip[];
+  analysis?: Record<string, unknown>;
+}
+
+export function getStudioManifest(jobId: string): Promise<StudioManifest> {
+  return studioRequest<StudioManifest>(`/manifest/${encodeURIComponent(jobId)}`, { method: "GET" }, 30_000);
+}
+
+export async function getStudioClip(jobId: string, filename: string, range?: string): Promise<Response> {
+  if (!/^[a-f0-9]{32}$/.test(jobId) || !/^clip-\d{2}\.mp4$/.test(filename)) {
+    throw new Error("Invalid Studio clip reference.");
+  }
+  const { baseUrl, apiKey } = studioConfig();
+  const headers = new Headers({ "X-API-Key": apiKey, "Accept": "video/mp4" });
+  if (range) headers.set("Range", range);
+  const response = await fetch(
+    `${baseUrl}/clip/${encodeURIComponent(jobId)}/${encodeURIComponent(filename)}`,
+    { headers, cache: "no-store", redirect: "error" },
+  );
+  if (!response.ok && response.status !== 206) {
+    throw new Error(`Studio clip retrieval failed with HTTP ${response.status}.`);
+  }
+  return response;
+}
