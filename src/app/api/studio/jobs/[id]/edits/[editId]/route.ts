@@ -23,13 +23,15 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
   try {
     const status = await getStudioClipEdit(job.worker_node_id, editId);
-    const { data: saved } = await supabase.from("studio_clip_edits")
+    const { data: saved, error: savedError } = await supabase.from("studio_clip_edits")
       .select("clip_name, settings, artifact_path")
       .eq("job_id", job.id).eq("edit_id", editId).maybeSingle();
 
     let artifactPath = saved?.artifact_path || null;
-    let persistenceWarning: string | null = null;
-    if (status.state === "COMPLETED" && !artifactPath) {
+    let persistenceWarning: string | null = savedError
+      ? "The durable edit-storage migration is not available yet; download this render before backend retention expires."
+      : null;
+    if (!savedError && status.state === "COMPLETED" && !artifactPath) {
       try {
         const artifact = await downloadStudioClipEdit(job.worker_node_id, editId);
         const declaredLength = Number(artifact.headers.get("content-length") || 0);
@@ -54,7 +56,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
       }
     }
 
-    const { error: persistError } = await supabase.from("studio_clip_edits").upsert({
+    const { error: persistError } = savedError ? { error: savedError } : await supabase.from("studio_clip_edits").upsert({
       job_id: job.id,
       edit_id: editId,
       project_id: job.project_id,
