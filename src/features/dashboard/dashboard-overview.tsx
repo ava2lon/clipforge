@@ -27,6 +27,7 @@ type ProfileStats = {
   plan: string;
   usage_quota_minutes: number;
   used_minutes: number;
+  reserved_minutes: number;
 };
 
 export function DashboardOverview() {
@@ -56,7 +57,7 @@ export function DashboardOverview() {
 
         const { data: profileData } = await supabase
           .from("profiles")
-          .select("plan, usage_quota_minutes, used_minutes")
+          .select("plan, usage_quota_minutes, used_minutes, reserved_minutes")
           .eq("id", user.id)
           .single();
 
@@ -154,7 +155,9 @@ export function DashboardOverview() {
     { label: "Active Pipeline Tier", value: profile?.plan || "Free", icon: BarChart3, delta: "Subscription" },
   ];
 
-  const quotaPercentage = profile ? Math.min(100, (profile.used_minutes / profile.usage_quota_minutes) * 100) : 0;
+  const quotaPercentage = profile && profile.usage_quota_minutes > 0
+    ? Math.min(100, ((profile.used_minutes + profile.reserved_minutes) / profile.usage_quota_minutes) * 100)
+    : 0;
 
   return (
     <main className="grid gap-6 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
@@ -221,9 +224,12 @@ export function DashboardOverview() {
             <div>
               <div className="mb-2 flex justify-between text-xs font-mono text-neutral-400">
                 <span>AI Ingestion Compute Minutes</span>
-                <span>{profile?.used_minutes || 0} / {profile?.usage_quota_minutes || 30} min</span>
+                <span>{profile?.used_minutes || 0} used / {profile?.usage_quota_minutes || "∞"} min</span>
               </div>
               <Progress value={quotaPercentage} className="h-2 bg-neutral-900" />
+              {profile && profile.reserved_minutes > 0 && (
+                <p className="mt-2 text-[11px] text-amber-400">{profile.reserved_minutes} min reserved by active jobs</p>
+              )}
             </div>
 
             <div>
