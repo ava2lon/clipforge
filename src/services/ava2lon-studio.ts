@@ -75,6 +75,8 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs 
   }
 }
 
+export interface BrollAssetSubmission { url: string; keywords: string[]; }
+
 export function submitAutoClipJob(
   mediaUrl: string,
   clipPrompt?: string,
@@ -84,10 +86,11 @@ export function submitAutoClipJob(
   audioCleanup: boolean = true,
   transition: "none" | "fade" = "none",
   transitionDuration: number = 0.5,
+  brollAssets: BrollAssetSubmission[] = [],
 ): Promise<StudioJobSubmission> {
   return studioRequest<StudioJobSubmission>("/clips", {
     method: "POST",
-    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio, caption_style: captionStyle, caption_position: captionPosition, audio_cleanup: audioCleanup, transition, transition_duration: transitionDuration }),
+    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio, caption_style: captionStyle, caption_position: captionPosition, audio_cleanup: audioCleanup, transition, transition_duration: transitionDuration, broll_assets: brollAssets }),
   });
 }
 
