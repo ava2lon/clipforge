@@ -82,6 +82,8 @@ export function submitAutoClipJob(
   captionStyle: "karaoke" | "bold" | "minimal" = "karaoke",
   captionPosition: "top" | "center" | "bottom" = "bottom",
   audioCleanup: boolean = true,
+  transition: "none" | "fade" = "none",
+  transitionDuration: number = 0.5,
 ): Promise<StudioJobSubmission> {
   return studioRequest<StudioJobSubmission>("/clips", {
     method: "POST",
