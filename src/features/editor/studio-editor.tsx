@@ -225,11 +225,15 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const updateCaptionTiming = (index: number, field: "start" | "end", value: number) => {
     if (!Number.isFinite(value)) return;
     const bounded = Math.max(0, Math.min(duration || clip?.duration || 0, value));
+    const minimumGap = Math.min(0.02, duration || clip?.duration || 0.02);
+    const maximum = duration || clip?.duration || 0;
     setCaptions((items) => items.map((item, itemIndex) => {
       if (itemIndex !== index) return item;
-      return field === "start"
-        ? { ...item, start: Math.min(bounded, Math.max(0, item.end - 0.02)) }
-        : { ...item, end: Math.max(bounded, item.start + 0.02) };
+      if (field === "start") {
+        return { ...item, start: Math.min(bounded, Math.max(0, item.end - minimumGap)) };
+      }
+      const safeStart = Math.min(item.start, Math.max(0, maximum - minimumGap));
+      return { ...item, start: safeStart, end: Math.max(safeStart + minimumGap, Math.min(maximum, bounded)) };
     }));
   };
 
@@ -461,11 +465,16 @@ export function StudioEditor({ jobId }: { jobId: string }) {
             <h2 className="mb-3 text-sm font-semibold text-white">Generated clips</h2>
             <div className="space-y-2">
               {manifest.clips.map((item, index) => (
-                <button key={item.name} type="button" onClick={() => setSelectedIndex(index)} className={`w-full rounded-lg border p-3 text-left transition-colors ${index === selectedIndex ? "border-emerald-500/60 bg-emerald-500/10" : "border-neutral-800 bg-neutral-900/50 hover:border-neutral-600"}`}>
-                  <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium text-neutral-100">{item.name}</span><span className="font-mono text-xs text-emerald-300">{Math.round(item.virality_score ?? item.score ?? 0)}/100</span></div>
-                  <p className="mt-1 line-clamp-2 text-xs text-neutral-400">{item.transcript || "Transcript unavailable"}</p>
-                  <p className="mt-2 text-[10px] text-neutral-500">{Number(item.duration || 0).toFixed(1)} seconds</p>
-                </button>
+                <div key={item.name} className={`rounded-lg border p-3 transition-colors ${index === selectedIndex ? "border-emerald-500/60 bg-emerald-500/10" : "border-neutral-800 bg-neutral-900/50 hover:border-neutral-600"}`}>
+                  <button type="button" onClick={() => setSelectedIndex(index)} className="w-full text-left">
+                    <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium text-neutral-100">{item.name}</span><span className="font-mono text-xs text-emerald-300">{Math.round(item.virality_score ?? item.score ?? 0)}/100</span></div>
+                    <p className="mt-1 line-clamp-2 text-xs text-neutral-400">{item.transcript || "Transcript unavailable"}</p>
+                    <p className="mt-2 text-[10px] text-neutral-500">{Number(item.duration || 0).toFixed(1)} seconds</p>
+                  </button>
+                  <a href={`/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(item.name)}?download=1`} className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300 hover:text-emerald-200">
+                    <Download className="h-3 w-3" />Export MP4
+                  </a>
+                </div>
               ))}
             </div>
           </section>
