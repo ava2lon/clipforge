@@ -81,10 +81,11 @@ export function submitAutoClipJob(
   aspectRatio: string = "9:16",
   captionStyle: "karaoke" | "bold" | "minimal" = "karaoke",
   captionPosition: "top" | "center" | "bottom" = "bottom",
+  audioCleanup: boolean = true,
 ): Promise<StudioJobSubmission> {
   return studioRequest<StudioJobSubmission>("/clips", {
     method: "POST",
-    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio, caption_style: captionStyle, caption_position: captionPosition }),
+    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio, caption_style: captionStyle, caption_position: captionPosition, audio_cleanup: audioCleanup }),
   });
 }
 
