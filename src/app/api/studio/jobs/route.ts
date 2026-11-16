@@ -173,11 +173,26 @@ export async function POST(request: NextRequest) {
       .eq("id", job.id);
 
     if (updateError) {
-      console.error("Studio accepted the job but ClipForge could not persist its ID:", updateError);
-      return NextResponse.json(
-        { error: "Studio accepted the job, but tracking could not be saved. Contact support with the job ID.", studioJobId: studioJob.job_id },
-        { status: 500 }
-      );
+      const { error: privilegedUpdateError } = await admin
+        .from("jobs")
+        .update({
+          worker_node_id: studioJob.job_id,
+          status: "processing",
+          progress: 5,
+          stage: "Queued in Ava2lon Studio",
+        })
+        .eq("id", job.id);
+
+      if (privilegedUpdateError) {
+        console.error("Studio accepted the job but neither authenticated nor privileged tracking writes succeeded:", {
+          updateError,
+          privilegedUpdateError,
+        });
+        return NextResponse.json(
+          { error: "Studio accepted the job, but tracking could not be saved. Contact support with the job ID.", studioJobId: studioJob.job_id },
+          { status: 500 }
+        );
+      }
     }
 
     return NextResponse.json(
