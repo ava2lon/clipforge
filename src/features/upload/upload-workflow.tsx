@@ -30,6 +30,7 @@ export function UploadWorkflow() {
   const [file, setFile] = useState<File | null>(null);
   const [sourceMode, setSourceMode] = useState<"upload" | "url">("upload");
   const [sourceUrl, setSourceUrl] = useState("");
+  const [clipPrompt, setClipPrompt] = useState("");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [job, setJob] = useState<JobStatus>({ status: "idle", progress: 0, stage: "Ready for video" });
   const [jobId, setJobId] = useState<string | null>(null);
@@ -123,7 +124,7 @@ export function UploadWorkflow() {
         const response = await fetch("/api/studio/jobs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim() }),
+          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined }),
         });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "Could not submit source URL.");
@@ -193,7 +194,7 @@ export function UploadWorkflow() {
       const submitResponse = await fetch("/api/studio/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId: projectId.trim() }),
+        body: JSON.stringify({ projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined }),
       });
       const submitPayload = await submitResponse.json();
       if (!submitResponse.ok) throw new Error(submitPayload.error || "Could not submit clipping job.");
@@ -291,6 +292,22 @@ export function UploadWorkflow() {
                 </p>
               </div>
             )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="clipforge-discovery-prompt">What moments should ClipForge find? (optional)</Label>
+            <Input
+              id="clipforge-discovery-prompt"
+              type="text"
+              maxLength={500}
+              placeholder="e.g. funny moments about dogs, key lessons, product insights"
+              value={clipPrompt}
+              disabled={busy}
+              onChange={(event) => setClipPrompt(event.target.value)}
+            />
+            <p className="text-xs text-neutral-500">
+              Focus discovery on transcript topics. Leave blank for automatic highlight selection.
+            </p>
           </div>
 
           <Button onClick={startClipping} disabled={busy || !projectId.trim() || (sourceMode === "upload" ? !file : !sourceUrl.trim())} className="w-full">
