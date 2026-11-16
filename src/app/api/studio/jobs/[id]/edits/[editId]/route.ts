@@ -5,7 +5,9 @@ import { getStudioClipEdit, renderStudioClipEdit } from "@/services/ava2lon-stud
 export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string; editId: string }> };
 
-async function authorizeOwner(id: string) {
+type OwnerAccess = { job: { worker_node_id: string } } | { error: NextResponse };
+
+async function authorizeOwner(id: string): Promise<OwnerAccess> {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
@@ -24,9 +26,9 @@ export async function GET(_request: Request, { params }: RouteContext) {
     return NextResponse.json({ error: "Invalid edit reference." }, { status: 400 });
   }
   const access = await authorizeOwner(id);
-  if (access.error) return access.error;
+  if ("error" in access) return access.error;
   try {
-    const status = await getStudioClipEdit(access.job!.worker_node_id!, editId);
+    const status = await getStudioClipEdit(access.job.worker_node_id, editId);
     return NextResponse.json(status, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Studio edit status failed:", error);
@@ -40,9 +42,9 @@ export async function POST(_request: Request, { params }: RouteContext) {
     return NextResponse.json({ error: "Invalid edit reference." }, { status: 400 });
   }
   const access = await authorizeOwner(id);
-  if (access.error) return access.error;
+  if ("error" in access) return access.error;
   try {
-    const status = await renderStudioClipEdit(access.job!.worker_node_id!, editId);
+    const status = await renderStudioClipEdit(access.job.worker_node_id, editId);
     return NextResponse.json(status, { status: 202, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Studio edit render submission failed:", error);
