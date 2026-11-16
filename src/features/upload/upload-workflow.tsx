@@ -32,6 +32,8 @@ export function UploadWorkflow() {
   const [sourceUrl, setSourceUrl] = useState("");
   const [clipPrompt, setClipPrompt] = useState("");
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9">("9:16");
+  const [captionStyle, setCaptionStyle] = useState<"karaoke" | "bold" | "minimal">("karaoke");
+  const [captionPosition, setCaptionPosition] = useState<"top" | "center" | "bottom">("bottom");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [job, setJob] = useState<JobStatus>({ status: "idle", progress: 0, stage: "Ready for video" });
   const [jobId, setJobId] = useState<string | null>(null);
@@ -125,7 +127,7 @@ export function UploadWorkflow() {
         const response = await fetch("/api/studio/jobs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio }),
+          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition }),
         });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "Could not submit source URL.");
@@ -324,6 +326,37 @@ export function UploadWorkflow() {
               <option value="1:1">1:1 · Square</option>
               <option value="16:9">16:9 · Landscape</option>
             </select>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="clipforge-caption-style">Caption style</Label>
+              <select
+                id="clipforge-caption-style"
+                value={captionStyle}
+                onChange={(event) => setCaptionStyle(event.target.value as "karaoke" | "bold" | "minimal")}
+                disabled={busy}
+                className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60"
+              >
+                <option value="karaoke">Karaoke · Highlight active word</option>
+                <option value="bold">Bold · High-contrast phrase</option>
+                <option value="minimal">Minimal · Clean text</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="clipforge-caption-position">Caption position</Label>
+              <select
+                id="clipforge-caption-position"
+                value={captionPosition}
+                onChange={(event) => setCaptionPosition(event.target.value as "top" | "center" | "bottom")}
+                disabled={busy}
+                className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60"
+              >
+                <option value="top">Top</option>
+                <option value="center">Center</option>
+                <option value="bottom">Bottom</option>
+              </select>
+            </div>
           </div>
 
           <Button onClick={startClipping} disabled={busy || !projectId.trim() || (sourceMode === "upload" ? !file : !sourceUrl.trim())} className="w-full">
