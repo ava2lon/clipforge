@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number };
+  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }> };
   try {
     body = await request.json();
   } catch {
@@ -31,6 +31,8 @@ export async function POST(request: NextRequest) {
   const audioCleanup = body.audioCleanup ?? true;
   const transition = body.transition || "none";
   const transitionDuration = body.transitionDuration ?? 0.5;
+  const brollAssets = body.brollAssets ?? [];
+  if (!Array.isArray(brollAssets) || brollAssets.length > 3) return NextResponse.json({ error: "A maximum of 3 B-roll videos is allowed." }, { status: 400 });
   if (!["none", "fade"].includes(transition)) return NextResponse.json({ error: "Transition must be none or fade." }, { status: 400 });
   if (typeof transitionDuration !== "number" || !Number.isFinite(transitionDuration) || transitionDuration < 0 || transitionDuration > 1.5) return NextResponse.json({ error: "Transition duration must be between 0 and 1.5 seconds." }, { status: 400 });
   if (typeof audioCleanup !== "boolean") {
@@ -95,6 +97,29 @@ export async function POST(request: NextRequest) {
     sourceUrl = signedAsset.signedUrl;
   }
 
+  const brollAssetsForStudio: Array<{ url: string; keywords: string[] }> = [];
+  for (const asset of brollAssets) {
+    const storagePath = asset?.storagePath?.trim() || "";
+    const keywords = Array.isArray(asset?.keywords)
+      ? asset.keywords.map((value) => typeof value === "string" ? value.trim() : "").filter(Boolean)
+      : [];
+    const expectedPrefix = `${user.id}/${projectId}/broll/`;
+    if (!storagePath.startsWith(expectedPrefix) || storagePath.includes("..") || storagePath.includes("\\") || storagePath.slice(expectedPrefix.length).includes("/")) {
+      return NextResponse.json({ error: "Invalid B-roll storage path." }, { status: 400 });
+    }
+    if (keywords.length < 1 || keywords.length > 8 || keywords.some((keyword) => keyword.length > 40)) {
+      return NextResponse.json({ error: "Each B-roll video needs 1–8 keywords, each no longer than 40 characters." }, { status: 400 });
+    }
+    const { data: signedBroll, error: brollSigningError } = await supabase.storage
+      .from(SOURCE_BUCKET)
+      .createSignedUrl(storagePath, SOURCE_URL_TTL_SECONDS);
+    if (brollSigningError || !signedBroll?.signedUrl) {
+      console.error("Failed to sign B-roll asset for Studio:", brollSigningError);
+      return NextResponse.json({ error: "Could not create a temporary B-roll URL." }, { status: 500 });
+    }
+    brollAssetsForStudio.push({ url: signedBroll.signedUrl, keywords });
+  }
+
   const { data: job, error: insertError } = await supabase
     .from("jobs")
     .insert({
@@ -114,7 +139,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration);
+    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio);
 
     const { error: updateError } = await supabase
       .from("jobs")
