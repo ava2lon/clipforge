@@ -34,7 +34,7 @@ export function UploadWorkflow() {
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9">("9:16");
   const [captionStyle, setCaptionStyle] = useState<"karaoke" | "bold" | "minimal">("karaoke");
   const [captionPosition, setCaptionPosition] = useState<"top" | "center" | "bottom">("bottom");
-  const [audioCleanup, setAudioCleanup] = useState(true);
+  const [audioCleanup,\n          transition,\n          transitionDuration: Number(transitionDuration), setAudioCleanup] = useState(true);\n  const [transition, setTransition] = useState<"none" | "fade">("fade");\n  const [transitionDuration, setTransitionDuration] = useState("0.5");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [job, setJob] = useState<JobStatus>({ status: "idle", progress: 0, stage: "Ready for video" });
   const [jobId, setJobId] = useState<string | null>(null);
@@ -360,7 +360,7 @@ export function UploadWorkflow() {
             </div>
           </div>
 
-          <label className="flex items-start gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">\n            <div className="space-y-2">\n              <Label htmlFor="clipforge-transition">Clip transition</Label>\n              <select id="clipforge-transition" value={transition} onChange={(event) => setTransition(event.target.value as "none" | "fade")} disabled={busy} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">\n                <option value="none">None · Hard cut</option>\n                <option value="fade">Fade · Black in/out</option>\n              </select>\n            </div>\n            <div className="space-y-2">\n              <Label htmlFor="clipforge-transition-duration">Fade duration</Label>\n              <select id="clipforge-transition-duration" value={transitionDuration} onChange={(event) => setTransitionDuration(event.target.value)} disabled={busy || transition === "none"} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">\n                <option value="0.25">0.25 seconds</option>\n                <option value="0.5">0.5 seconds</option>\n                <option value="0.75">0.75 seconds</option>\n                <option value="1">1 second</option>\n                <option value="1.5">1.5 seconds</option>\n              </select>\n            </div>\n          </div>\n\n          <label className="flex items-start gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
             <input
               type="checkbox"
               checked={audioCleanup}
