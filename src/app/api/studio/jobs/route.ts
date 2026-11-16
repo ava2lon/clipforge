@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { submitAutoClipJob } from "@/services/ava2lon-studio";
 
 export const runtime = "nodejs";
@@ -138,8 +139,28 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Could not create a job record." }, { status: 500 });
   }
 
+  const admin = createAdminClient();
+  const { data: reservedMinutes, error: reservationError } = await admin.rpc(
+    "reserve_clipforge_job_quota",
+    { p_user_id: user.id, p_job_id: job.id },
+  );
+
+  if (reservationError || typeof reservedMinutes !== "number") {
+    await supabase.from("jobs").delete().eq("id", job.id);
+    const quotaExceeded = reservationError?.message?.includes("USAGE_QUOTA_EXCEEDED");
+    if (quotaExceeded) {
+      return NextResponse.json(
+        { error: "Your processing quota is exhausted. Upgrade your plan or wait for the next billing cycle." },
+        { status: 402 },
+      );
+    }
+    console.error("Could not reserve ClipForge usage quota:", reservationError);
+    return NextResponse.json({ error: "Could not reserve processing quota. Please retry." }, { status: 503 });
+  }
+
   try {
-    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio);
+    const maxSourceDurationSeconds = reservedMinutes > 0 ? reservedMinutes * 60 : undefined;
+    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds);
 
     const { error: updateError } = await supabase
       .from("jobs")
@@ -164,6 +185,12 @@ export async function POST(request: NextRequest) {
       { status: 202, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
+    await admin.rpc("settle_clipforge_job_quota", {
+      p_user_id: user.id,
+      p_job_id: job.id,
+      p_source_duration_seconds: null,
+      p_completed: false,
+    });
     await supabase.from("jobs").update({
       status: "failed",
       progress: 100,
