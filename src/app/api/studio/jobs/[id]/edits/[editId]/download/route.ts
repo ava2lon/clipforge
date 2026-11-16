@@ -13,12 +13,31 @@ export async function GET(_request: Request, { params }: RouteContext) {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { data: job, error: jobError } = await supabase
     .from("jobs").select("id, project_id, worker_node_id").eq("id", id).maybeSingle();
   if (jobError || !job?.worker_node_id) return NextResponse.json({ error: "Edit not found." }, { status: 404 });
   const { data: project, error: projectError } = await supabase
     .from("projects").select("id").eq("id", job.project_id).eq("user_id", user.id).maybeSingle();
   if (projectError || !project) return NextResponse.json({ error: "Edit not found." }, { status: 404 });
+
+  const { data: saved, error: editError } = await supabase.from("studio_clip_edits")
+    .select("artifact_path, state").eq("job_id", job.id).eq("edit_id", editId).maybeSingle();
+  if (editError) {
+    console.error("Could not read durable Studio edit metadata:", editError);
+    return NextResponse.json({ error: "Could not retrieve this edit's storage record." }, { status: 503 });
+  }
+  if (saved?.artifact_path) {
+    const { data: signed, error: signingError } = await supabase.storage
+      .from("generated-clips").createSignedUrl(saved.artifact_path, 60, {
+        download: `clipforge-edited-${editId.slice(0, 8)}.mp4`,
+      });
+    if (signingError || !signed?.signedUrl) {
+      console.error("Could not sign durable edited clip:", signingError);
+      return NextResponse.json({ error: "Edited clip is stored but could not be accessed." }, { status: 500 });
+    }
+    return NextResponse.redirect(signed.signedUrl, { status: 302 });
+  }
 
   try {
     const artifact = await downloadStudioClipEdit(job.worker_node_id, editId);
