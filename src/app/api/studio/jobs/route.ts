@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { projectId?: string };
+  let body: { projectId?: string; mediaUrl?: string };
   try {
     body = await request.json();
   } catch {
@@ -23,6 +23,7 @@ export async function POST(request: NextRequest) {
   }
 
   const projectId = body.projectId?.trim();
+  const mediaUrl = body.mediaUrl?.trim();
   if (!projectId) {
     return NextResponse.json({ error: "projectId is required." }, { status: 400 });
   }
@@ -38,20 +39,36 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Project not found or access denied." }, { status: 404 });
   }
 
-  if (!project.storage_path) {
-    return NextResponse.json(
-      { error: "This project has no uploaded source video in Supabase Storage." },
-      { status: 422 }
-    );
-  }
+  let sourceUrl = mediaUrl;
+  if (sourceUrl) {
+    if (sourceUrl.length > 2048) {
+      return NextResponse.json({ error: "Source URL must be 2,048 characters or fewer." }, { status: 400 });
+    }
+    try {
+      const parsed = new URL(sourceUrl);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.hash) {
+        return NextResponse.json({ error: "Source URL must be HTTPS and cannot contain credentials or fragments." }, { status: 400 });
+      }
+    } catch {
+      return NextResponse.json({ error: "A valid source URL is required." }, { status: 400 });
+    }
+  } else {
+    if (!project.storage_path) {
+      return NextResponse.json(
+        { error: "This project has no uploaded source video in Supabase Storage." },
+        { status: 422 }
+      );
+    }
 
-  const { data: signedAsset, error: signingError } = await supabase.storage
-    .from(SOURCE_BUCKET)
-    .createSignedUrl(project.storage_path, SOURCE_URL_TTL_SECONDS);
+    const { data: signedAsset, error: signingError } = await supabase.storage
+      .from(SOURCE_BUCKET)
+      .createSignedUrl(project.storage_path, SOURCE_URL_TTL_SECONDS);
 
-  if (signingError || !signedAsset?.signedUrl) {
-    console.error("Failed to sign source video for Studio:", signingError);
-    return NextResponse.json({ error: "Could not create a temporary source-video URL." }, { status: 500 });
+    if (signingError || !signedAsset?.signedUrl) {
+      console.error("Failed to sign source video for Studio:", signingError);
+      return NextResponse.json({ error: "Could not create a temporary source-video URL." }, { status: 500 });
+    }
+    sourceUrl = signedAsset.signedUrl;
   }
 
   const { data: job, error: insertError } = await supabase
@@ -73,7 +90,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const studioJob = await submitAutoClipJob(signedAsset.signedUrl);
+    const studioJob = await submitAutoClipJob(sourceUrl!);
 
     const { error: updateError } = await supabase
       .from("jobs")
