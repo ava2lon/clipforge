@@ -238,12 +238,10 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     if (max < 0.05) return;
     const start = Math.max(0, Math.min(max - 0.05, currentTime));
     const end = Math.min(max, start + Math.min(0.8, max - start));
-    setCaptions((items) => {
-      const next = [...items, { start, end, text: "New word" }].sort((a, b) => a.start - b.start);
-      const index = next.findIndex((item) => item.start === start && item.end === end && item.text === "New word");
-      setSelectedCaption(Math.max(0, index));
-      return next;
-    });
+    const next = [...captions, { start, end, text: "New word" }].sort((a, b) => a.start - b.start);
+    const index = next.findIndex((item) => item.start === start && item.end === end && item.text === "New word");
+    setCaptions(next);
+    setSelectedCaption(Math.max(0, index));
   };
 
   const removeSelectedCaption = () => {
