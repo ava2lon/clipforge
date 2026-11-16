@@ -454,6 +454,10 @@ declare
   v_amount integer;
   v_existing public.studio_usage_reservations%rowtype;
 begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_job_id::text, 0)
+  );
+
   select * into v_existing
   from public.studio_usage_reservations
   where job_id = p_job_id
