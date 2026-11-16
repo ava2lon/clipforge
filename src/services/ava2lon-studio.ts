@@ -75,10 +75,10 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs 
   }
 }
 
-export function submitAutoClipJob(mediaUrl: string, clipPrompt?: string): Promise<StudioJobSubmission> {
+export function submitAutoClipJob(mediaUrl: string, clipPrompt?: string, aspectRatio: string = "9:16"): Promise<StudioJobSubmission> {
   return studioRequest<StudioJobSubmission>("/clips", {
     method: "POST",
-    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined }),
+    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio }),
   });
 }
 
