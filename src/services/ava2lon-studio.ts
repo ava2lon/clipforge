@@ -239,3 +239,17 @@ export async function downloadStudioClipEdit(jobId: string, editId: string): Pro
   if (!response.ok) throw new Error(`Edited export download failed with HTTP ${response.status}.`);
   return response;
 }
+
+
+export interface StudioClipEditVersion extends StudioClipEditStatus {
+  settings: StudioClipEditSettings;
+  created_at: number;
+}
+
+export function listStudioClipEdits(jobId: string): Promise<{ job_id: string; edits: StudioClipEditVersion[] }> {
+  return studioRequest<{ job_id: string; edits: StudioClipEditVersion[] }>(
+    `/edits/${encodeURIComponent(jobId)}`,
+    { method: "GET" },
+    30_000,
+  );
+}
