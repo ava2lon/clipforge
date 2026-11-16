@@ -24,7 +24,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
     const artifact = await downloadStudioClipEdit(job.worker_node_id, editId);
     const headers = new Headers({
       "Content-Type": "video/mp4",
-      "Content-Disposition": `attachment; filename="clipforge-edited-${editId.slice(0, 8)}.mp4"`,
+      "Content-Disposition": `${new URL(_request.url).searchParams.get("preview") === "1" ? "inline" : "attachment"}; filename="clipforge-edited-${editId.slice(0, 8)}.mp4"`,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     });
