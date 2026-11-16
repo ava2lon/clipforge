@@ -34,6 +34,7 @@ export function UploadWorkflow() {
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9">("9:16");
   const [captionStyle, setCaptionStyle] = useState<"karaoke" | "bold" | "minimal">("karaoke");
   const [captionPosition, setCaptionPosition] = useState<"top" | "center" | "bottom">("bottom");
+  const [audioCleanup, setAudioCleanup] = useState(true);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [job, setJob] = useState<JobStatus>({ status: "idle", progress: 0, stage: "Ready for video" });
   const [jobId, setJobId] = useState<string | null>(null);
@@ -127,7 +128,7 @@ export function UploadWorkflow() {
         const response = await fetch("/api/studio/jobs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition }),
+          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup }),
         });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "Could not submit source URL.");
@@ -358,6 +359,20 @@ export function UploadWorkflow() {
               </select>
             </div>
           </div>
+
+          <label className="flex items-start gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
+            <input
+              type="checkbox"
+              checked={audioCleanup}
+              onChange={(event) => setAudioCleanup(event.target.checked)}
+              disabled={busy}
+              className="mt-1 h-4 w-4 accent-emerald-500"
+            />
+            <span className="space-y-1">
+              <span className="block text-sm font-medium text-neutral-100">Clean up audio</span>
+              <span className="block text-xs text-neutral-500">Reduce background noise, filter rumble and normalize loudness. Enabled by default.</span>
+            </span>
+          </label>
 
           <Button onClick={startClipping} disabled={busy || !projectId.trim() || (sourceMode === "upload" ? !file : !sourceUrl.trim())} className="w-full">
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
