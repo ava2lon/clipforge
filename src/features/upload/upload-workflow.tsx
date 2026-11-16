@@ -20,6 +20,8 @@ interface JobStatus {
 }
 
 const MAX_FILE_SIZE = 50_000_000;
+const MAX_BROLL_FILES = 3;
+const MAX_BROLL_TOTAL_SIZE = 100_000_000;
 const ALLOWED_TYPES = new Set(["video/mp4", "video/quicktime", "video/x-matroska", "video/webm"]);
 
 export function UploadWorkflow() {
@@ -28,6 +30,8 @@ export function UploadWorkflow() {
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [brollFiles, setBrollFiles] = useState<File[]>([]);
+  const [brollKeywords, setBrollKeywords] = useState("");
   const [sourceMode, setSourceMode] = useState<"upload" | "url">("upload");
   const [sourceUrl, setSourceUrl] = useState("");
   const [clipPrompt, setClipPrompt] = useState("");
@@ -101,6 +105,40 @@ export function UploadWorkflow() {
     };
   }, [jobId, job.status]);
 
+
+  const uploadBrollAssets = async (): Promise<Array<{ storagePath: string; keywords: string[] }>> => {
+    if (brollFiles.length === 0) return [];
+    const keywords = brollKeywords.split(",").map((value) => value.trim()).filter(Boolean);
+    if (keywords.length === 0 || keywords.length > 8 || keywords.some((value) => value.length > 40)) {
+      throw new Error("Add 1–8 B-roll keywords (each 40 characters or fewer) before uploading B-roll.");
+    }
+    const assets: Array<{ storagePath: string; keywords: string[] }> = [];
+    for (const brollFile of brollFiles) {
+      const initResponse = await fetch("/api/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: brollFile.name,
+          fileSize: brollFile.size,
+          mimeType: brollFile.type,
+          projectId: projectId.trim(),
+          assetType: "broll",
+        }),
+      });
+      const initPayload = await initResponse.json();
+      if (!initResponse.ok) throw new Error(initPayload.error || "Could not initialize B-roll upload.");
+      const { error: uploadError } = await supabase.storage
+        .from(initPayload.bucket)
+        .uploadToSignedUrl(initPayload.storagePath, initPayload.uploadToken, brollFile, {
+          contentType: brollFile.type,
+          upsert: false,
+        });
+      if (uploadError) throw uploadError;
+      assets.push({ storagePath: initPayload.storagePath, keywords });
+    }
+    return assets;
+  };
+
   const startClipping = async () => {
     setError(null);
     if (!projectId.trim()) {
@@ -127,10 +165,11 @@ export function UploadWorkflow() {
       setJobId(null);
       setJob({ status: "queued", progress: 0, stage: "Validating source URL" });
       try {
+        const uploadedBrollAssets = await uploadBrollAssets();
         const response = await fetch("/api/studio/jobs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration) }),
+          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets }),
         });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "Could not submit source URL.");
@@ -152,6 +191,10 @@ export function UploadWorkflow() {
     }
     if (!ALLOWED_TYPES.has(file.type)) {
       setError("Choose an MP4, MOV, MKV, or WebM video.");
+      return;
+    }
+    if (brollFiles.length > MAX_BROLL_FILES || brollFiles.some((item) => !ALLOWED_TYPES.has(item.type) || item.size <= 0 || item.size > MAX_FILE_SIZE) || brollFiles.reduce((total, item) => total + item.size, 0) > MAX_BROLL_TOTAL_SIZE) {
+      setError("Choose up to 3 valid B-roll videos, each no larger than 50MB and 100MB combined.");
       return;
     }
     if (file.size <= 0 || file.size > MAX_FILE_SIZE) {
@@ -197,10 +240,11 @@ export function UploadWorkflow() {
       if (!completeResponse.ok) throw new Error(completePayload.error || "Could not finalize video upload.");
 
       setJob({ status: "queued", progress: 0, stage: "Submitting to Ava2lon Studio" });
+      const uploadedBrollAssets = await uploadBrollAssets();
       const submitResponse = await fetch("/api/studio/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration) }),
+        body: JSON.stringify({ projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets }),
       });
       const submitPayload = await submitResponse.json();
       if (!submitResponse.ok) throw new Error(submitPayload.error || "Could not submit clipping job.");
@@ -380,6 +424,36 @@ export function UploadWorkflow() {
                 <option value="1.5">1.5 seconds</option>
               </select>
             </div>
+          </div>
+
+          <div className="space-y-2 rounded-md border border-neutral-800 bg-neutral-900/30 p-3">
+            <Label htmlFor="clipforge-broll">Optional B-roll videos (up to 3, 50MB each)</Label>
+            <Input
+              id="clipforge-broll"
+              type="file"
+              multiple
+              accept="video/mp4,video/quicktime,video/x-matroska,video/webm"
+              disabled={busy}
+              onChange={(event) => setBrollFiles(Array.from(event.target.files || []))}
+            />
+            {brollFiles.length > 0 && (
+              <p className="text-xs text-neutral-400">
+                {brollFiles.length} asset(s) selected · {(brollFiles.reduce((total, item) => total + item.size, 0) / (1024 * 1024)).toFixed(1)} MB
+              </p>
+            )}
+            <Label htmlFor="clipforge-broll-keywords">B-roll matching keywords</Label>
+            <Input
+              id="clipforge-broll-keywords"
+              type="text"
+              maxLength={320}
+              placeholder="e.g. office, laptop, teamwork"
+              value={brollKeywords}
+              disabled={busy || brollFiles.length === 0}
+              onChange={(event) => setBrollKeywords(event.target.value)}
+            />
+            <p className="text-xs text-neutral-500">
+              Comma-separated topics are matched against the transcript. Assets without a matching spoken keyword are not inserted.
+            </p>
           </div>
 
           <label className="flex items-start gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
