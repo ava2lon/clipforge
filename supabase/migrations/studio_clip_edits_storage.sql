@@ -20,6 +20,7 @@ create index if not exists studio_clip_edits_user_updated_idx
   on public.studio_clip_edits (user_id, updated_at desc);
 
 alter table public.studio_clip_edits enable row level security;
+grant select, insert, update, delete on public.studio_clip_edits to authenticated;
 
 drop policy if exists "ClipForge owners manage their studio edits" on public.studio_clip_edits;
 create policy "ClipForge owners manage their studio edits"
