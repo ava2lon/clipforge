@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { downloadStudioJob, getStudioJob } from "@/services/ava2lon-studio";
 
 export const runtime = "nodejs";
@@ -54,6 +55,9 @@ export async function GET(_request: Request, { params }: RouteContext) {
       : state === "PENDING" ? "queued" : "processing";
     const metrics = remote.metrics || {};
     const reportedProgress = typeof metrics.progress === "number" ? metrics.progress : undefined;
+    const sourceDurationSeconds = typeof metrics.source_duration_seconds === "number" && Number.isFinite(metrics.source_duration_seconds)
+      ? metrics.source_duration_seconds
+      : null;
     const progress = status === "completed" ? 100
       : status === "failed" ? 100
       : reportedProgress ?? (status === "queued" ? 0 : Math.max(job.progress || 0, 5));
@@ -61,6 +65,23 @@ export async function GET(_request: Request, { params }: RouteContext) {
       : status === "failed" ? (remote.failure_reason || "Studio processing failed")
       : typeof metrics.stage === "string" ? metrics.stage
       : state === "PENDING" ? "Waiting in Ava2lon Studio queue" : "Processing in Ava2lon Studio";
+
+    if (status === "completed" || status === "failed") {
+      const admin = createAdminClient();
+      const { error: settlementError } = await admin.rpc("settle_clipforge_job_quota", {
+        p_user_id: user.id,
+        p_job_id: job.id,
+        p_source_duration_seconds: sourceDurationSeconds,
+        p_completed: status === "completed",
+      });
+      if (settlementError) {
+        console.error("Could not settle ClipForge usage reservation:", settlementError);
+        return NextResponse.json(
+          { error: "Processing finished, but usage settlement is pending. Status will retry automatically.", retryable: true },
+          { status: 503, headers: { "Retry-After": "10", "Cache-Control": "no-store" } },
+        );
+      }
+    }
 
     let artifactPath = job.artifact_path as string | null;
     if (status === "completed" && !artifactPath) {
@@ -81,7 +102,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
     const { error: updateError } = await supabase
       .from("jobs")
-      .update({ status, progress, stage, ...(artifactPath ? { artifact_path: artifactPath } : {}) })
+      .update({ status, progress, stage, ...(sourceDurationSeconds !== null ? { source_duration_seconds: sourceDurationSeconds } : {}), ...(artifactPath ? { artifact_path: artifactPath } : {}) })
       .eq("id", job.id);
 
     if (updateError) {
