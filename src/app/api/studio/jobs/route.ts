@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean };
+  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number };
   try {
     body = await request.json();
   } catch {
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
   const aspectRatio = body.aspectRatio || "9:16";
   const captionStyle = body.captionStyle || "karaoke";
   const captionPosition = body.captionPosition || "bottom";
-  const audioCleanup = body.audioCleanup ?? true;
+  const audioCleanup = body.audioCleanup ?? true;\n  const transition = body.transition || "none";\n  const transitionDuration = body.transitionDuration ?? 0.5;\n  if (!["none", "fade"].includes(transition)) return NextResponse.json({ error: "Transition must be none or fade." }, { status: 400 });\n  if (typeof transitionDuration !== "number" || !Number.isFinite(transitionDuration) || transitionDuration < 0 || transitionDuration > 1.5) return NextResponse.json({ error: "Transition duration must be between 0 and 1.5 seconds." }, { status: 400 });
   if (typeof audioCleanup !== "boolean") {
     return NextResponse.json({ error: "audioCleanup must be a boolean." }, { status: 400 });
   }
@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup);
+    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration);
 
     const { error: updateError } = await supabase
       .from("jobs")
