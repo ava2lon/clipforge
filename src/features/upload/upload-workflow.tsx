@@ -28,6 +28,8 @@ export function UploadWorkflow() {
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [sourceMode, setSourceMode] = useState<"upload" | "url">("upload");
+  const [sourceUrl, setSourceUrl] = useState("");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [job, setJob] = useState<JobStatus>({ status: "idle", progress: 0, stage: "Ready for video" });
   const [jobId, setJobId] = useState<string | null>(null);
@@ -98,6 +100,45 @@ export function UploadWorkflow() {
       setError("Enter the project ID that should own this video.");
       return;
     }
+    if (sourceMode === "url") {
+      if (!sourceUrl.trim()) {
+        setError("Paste a source video URL first.");
+        return;
+      }
+      try {
+        const parsed = new URL(sourceUrl.trim());
+        if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.hash) {
+          setError("Use an HTTPS URL without embedded credentials or a fragment.");
+          return;
+        }
+      } catch {
+        setError("Enter a valid HTTPS video URL.");
+        return;
+      }
+
+      setBusy(true);
+      setJobId(null);
+      setJob({ status: "queued", progress: 0, stage: "Validating source URL" });
+      try {
+        const response = await fetch("/api/studio/jobs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim() }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Could not submit source URL.");
+        setJobId(payload.jobId);
+        setJob({ status: "processing", progress: 5, stage: "Queued in Ava2lon Studio" });
+      } catch (submitError) {
+        const message = submitError instanceof Error ? submitError.message : "URL ingestion failed.";
+        setError(message);
+        setJob({ status: "failed", progress: 100, stage: "Source ingestion failed", error: message });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     if (!file) {
       setError("Choose a video file first.");
       return;
@@ -180,7 +221,7 @@ export function UploadWorkflow() {
           </div>
           <CardTitle className="text-xl font-bold">Turn a long video into short clips</CardTitle>
           <CardDescription className="text-neutral-400">
-            Upload a source video (up to 50MB on the current Supabase storage tier), then submit it to Ava2lon Studio for automatic clip extraction.
+            Upload a video or provide a direct HTTPS MP4 URL. Social-platform links require an authorized provider connection.
           </CardDescription>
         </CardHeader>
 
@@ -205,27 +246,56 @@ export function UploadWorkflow() {
             )}
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="clipforge-video">Source video</Label>
-            <Input
-              id="clipforge-video"
-              type="file"
-              accept="video/mp4,video/quicktime,video/x-matroska,video/webm"
-              disabled={busy}
-              onChange={(event) => setFile(event.target.files?.[0] || null)}
-            />
-            {file && (
-              <div className="flex items-center gap-2 text-xs text-neutral-400">
-                <Video className="h-4 w-4" />
-                <span className="truncate">{file.name}</span>
-                <span className="shrink-0">({(file.size / (1024 * 1024)).toFixed(1)} MB)</span>
+          <div className="space-y-3">
+            <Label>Source type</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <Button type="button" variant={sourceMode === "upload" ? "default" : "outline"} disabled={busy} onClick={() => setSourceMode("upload")}>
+                Upload file
+              </Button>
+              <Button type="button" variant={sourceMode === "url" ? "default" : "outline"} disabled={busy} onClick={() => setSourceMode("url")}>
+                Video URL
+              </Button>
+            </div>
+            {sourceMode === "upload" ? (
+              <div className="space-y-2">
+                <Label htmlFor="clipforge-video">Source video (max 50MB)</Label>
+                <Input
+                  id="clipforge-video"
+                  type="file"
+                  accept="video/mp4,video/quicktime,video/x-matroska,video/webm"
+                  disabled={busy}
+                  onChange={(event) => setFile(event.target.files?.[0] || null)}
+                />
+                {file && (
+                  <div className="flex items-center gap-2 text-xs text-neutral-400">
+                    <Video className="h-4 w-4" />
+                    <span className="truncate">{file.name}</span>
+                    <span className="shrink-0">({(file.size / (1024 * 1024)).toFixed(1)} MB)</span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="clipforge-source-url">Video URL</Label>
+                <Input
+                  id="clipforge-source-url"
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://cdn.example.com/video.mp4"
+                  value={sourceUrl}
+                  disabled={busy}
+                  onChange={(event) => setSourceUrl(event.target.value)}
+                />
+                <p className="text-xs text-neutral-500">
+                  Direct HTTPS MP4 links are supported. YouTube, TikTok, Facebook and Instagram links are recognized but require an authorized provider connection before media can be imported.
+                </p>
               </div>
             )}
           </div>
 
-          <Button onClick={startClipping} disabled={busy || !file || !projectId.trim()} className="w-full">
+          <Button onClick={startClipping} disabled={busy || !projectId.trim() || (sourceMode === "upload" ? !file : !sourceUrl.trim())} className="w-full">
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <UploadCloud className="mr-2 h-4 w-4" />}
-            {busy ? "Submitting video..." : "Upload and generate clips"}
+            {busy ? "Submitting video..." : sourceMode === "upload" ? "Upload and generate clips" : "Import URL and generate clips"}
           </Button>
 
           {(job.status !== "idle" || uploadProgress > 0) && (
