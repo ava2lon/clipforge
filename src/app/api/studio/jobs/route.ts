@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string };
+  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean };
   try {
     body = await request.json();
   } catch {
@@ -28,6 +28,10 @@ export async function POST(request: NextRequest) {
   const aspectRatio = body.aspectRatio || "9:16";
   const captionStyle = body.captionStyle || "karaoke";
   const captionPosition = body.captionPosition || "bottom";
+  const audioCleanup = body.audioCleanup ?? true;
+  if (typeof audioCleanup !== "boolean") {
+    return NextResponse.json({ error: "audioCleanup must be a boolean." }, { status: 400 });
+  }
   if (!["karaoke", "bold", "minimal"].includes(captionStyle)) {
     return NextResponse.json({ error: "Caption style must be karaoke, bold, or minimal." }, { status: 400 });
   }
@@ -106,7 +110,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom");
+    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup);
 
     const { error: updateError } = await supabase
       .from("jobs")
