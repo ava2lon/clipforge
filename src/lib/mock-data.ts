@@ -17,7 +17,7 @@ export interface AnalyticsMetric {
 
 // 1. Plan Subscriptions Usage Limits Map
 export const planUsage: PlanUsage = {
-  plan: "Creator Elite",
+  plan: "Creator",
   usedMinutes: 382,
   includedMinutes: 600,
   storageUsedGb: 42.5,
@@ -36,15 +36,12 @@ export const projects: Project[] = [
   {
     id: "prj_83x9",
     user_id: "usr_demo_01",
-    workspace_id: "wsp_demo_01",
     title: "Founder Podcast Episode 42 — Scaling AI Nodes",
     source_url: "https://youtube.com/watch?v=demo",
     storage_path: "raw-ingestion/usr_demo_01/prj_83x9/source.mp4",
     status: "rendering",
-    duration_seconds: 4180,
-    aspect_ratio: "16:9",
+    duration: 4180,
     created_at: getRelativeIsoTimestamp(2), // 2 hours ago
-    updated_at: getRelativeIsoTimestamp(0)
   },
   {
     id: "prj_71ka",
@@ -54,10 +51,8 @@ export const projects: Project[] = [
     source_url: null,
     storage_path: "raw-ingestion/usr_demo_01/prj_71ka/upload.mov",
     status: "completed",
-    duration_seconds: 3600,
-    aspect_ratio: "16:9",
+    duration: 3600,
     created_at: getRelativeIsoTimestamp(24), // 1 day ago
-    updated_at: getRelativeIsoTimestamp(22)
   },
   {
     id: "prj_64qp",
@@ -67,10 +62,8 @@ export const projects: Project[] = [
     source_url: "https://twitch.tv/videos/demo",
     storage_path: "raw-ingestion/usr_demo_01/prj_64qp/stream.mkv",
     status: "detecting_highlights",
-    duration_seconds: 9120,
-    aspect_ratio: "16:9",
+    duration: 9120,
     created_at: getRelativeIsoTimestamp(48), // 2 days ago
-    updated_at: getRelativeIsoTimestamp(46)
   }
 ];
 
@@ -85,7 +78,6 @@ export const jobs: Job[] = [
     eta_seconds: 188,
     worker_node_id: "worker_pod_ff_09",
     created_at: getRelativeIsoTimestamp(1),
-    updated_at: getRelativeIsoTimestamp(0)
   },
   {
     id: "job_detect_03",
@@ -93,8 +85,10 @@ export const jobs: Job[] = [
     status: "detecting_highlights",
     progress: 48,
     stage: "Scoring emotional spikes and hook strength parameters",
+    error: null,
     eta_seconds: 431,
     worker_node_id: "worker_pod_ai_12",
+    artifact_path: null,
     created_at: getRelativeIsoTimestamp(3),
     updated_at: getRelativeIsoTimestamp(0)
   }
@@ -105,62 +99,47 @@ export const clips: Clip[] = [
   {
     id: "clip_01",
     project_id: "prj_71ka",
-    workspace_id: "wsp_demo_01",
     title: "The Moment the SaaS Offer Clicked",
-    transcript_summary: "Founder breaks down the psychological shift when restructuring pricing models from flat tiers to active execution metrics.",
-    start_time_seconds: 324.5,
-    end_time_seconds: 384.2,
-    duration_seconds: 59.7,
+    start_time: 324.5,
+    end_time: 384.2,
     viral_score: 94,
     hook_score: 91,
     emotion_score: 88,
     retention_score: 96,
-    subtitle_density_pct: 82,
-    storage_path: "rendered-clips/usr_demo_01/prj_71ka/clip_01_9_16.mp4",
-    subtitle_storage_path: "rendered-clips/usr_demo_01/prj_71ka/clip_01.vtt",
-    target_platform: "tiktok",
-    created_at: getRelativeIsoTimestamp(20),
-    updated_at: getRelativeIsoTimestamp(20)
+    subtitle_density: 82,
+    video_url: null,
+    subtitle_url: null,
+    created_at: getRelativeIsoTimestamp(20)
   },
   {
     id: "clip_02",
     project_id: "prj_71ka",
-    workspace_id: "wsp_demo_01",
     title: "A Sharper Way to Explain Complexity",
-    transcript_summary: "Analysis of communication frameworks that simplify enterprise pipeline concepts for visual audiences.",
-    start_time_seconds: 902.1,
-    end_time_seconds: 956.8,
-    duration_seconds: 54.7,
+    start_time: 902.1,
+    end_time: 956.8,
     viral_score: 88,
     hook_score: 84,
     emotion_score: 79,
     retention_score: 90,
-    subtitle_density_pct: 76,
-    storage_path: "rendered-clips/usr_demo_01/prj_71ka/clip_02_9_16.mp4",
-    subtitle_storage_path: "rendered-clips/usr_demo_01/prj_71ka/clip_02.vtt",
-    target_platform: "youtube_shorts",
-    created_at: getRelativeIsoTimestamp(18),
-    updated_at: getRelativeIsoTimestamp(18)
+    subtitle_density: 76,
+    video_url: null,
+    subtitle_url: null,
+    created_at: getRelativeIsoTimestamp(18)
   },
   {
     id: "clip_03",
     project_id: "prj_83x9",
-    workspace_id: "wsp_demo_01",
     title: "The Spicy Customer Acquisition Strategy Take",
-    transcript_summary: "A breakdown of why direct-response marketing channels are failing modern developer-focused software tooling setups.",
-    start_time_seconds: 1180.0,
-    end_time_seconds: 1246.5,
-    duration_seconds: 66.5,
+    start_time: 1180.0,
+    end_time: 1246.5,
     viral_score: 91,
     hook_score: 95,
     emotion_score: 92,
     retention_score: 87,
-    subtitle_density_pct: 79,
-    storage_path: "rendered-clips/usr_demo_01/prj_83x9/clip_03_9_16.mp4",
-    subtitle_storage_path: null,
-    target_platform: "instagram_reels",
-    created_at: getRelativeIsoTimestamp(1),
-    updated_at: getRelativeIsoTimestamp(1)
+    subtitle_density: 79,
+    video_url: null,
+    subtitle_url: null,
+    created_at: getRelativeIsoTimestamp(1)
   }
 ];
 
