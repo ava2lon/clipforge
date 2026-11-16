@@ -36,16 +36,18 @@ export default async function BillingPage() {
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("plan, usage_quota_minutes, used_minutes")
+    .select("plan, usage_quota_minutes, used_minutes, reserved_minutes")
     .eq("id", user.id)
     .maybeSingle();
 
   const rawUsage = profile?.used_minutes;
   const rawQuota = profile?.usage_quota_minutes;
+  const rawReserved = profile?.reserved_minutes;
   const validUsage = typeof rawUsage === "number" && Number.isFinite(rawUsage) ? Math.max(0, rawUsage) : 0;
+  const validReserved = typeof rawReserved === "number" && Number.isFinite(rawReserved) ? Math.max(0, rawReserved) : 0;
   const validQuota = typeof rawQuota === "number" && Number.isFinite(rawQuota) ? rawQuota : 0;
   const unlimited = validQuota <= 0;
-  const remaining = unlimited ? null : Math.max(0, validQuota - validUsage);
+  const remaining = unlimited ? null : Math.max(0, validQuota - validUsage - validReserved);
   const progress = unlimited ? 0 : Math.min(100, (validUsage / Math.max(1, validQuota)) * 100);
 
   return (
@@ -96,6 +98,7 @@ export default async function BillingPage() {
               <CardContent>
                 <p className="text-2xl font-bold tabular-nums text-neutral-100">{unlimited ? "Unlimited" : formatMinutes(remaining ?? 0)}</p>
                 <p className="mt-1 text-xs text-neutral-500">{unlimited ? "No finite quota configured" : `of ${formatMinutes(validQuota)} allocated`}</p>
+              {!unlimited && validReserved > 0 && <p className="mt-1 text-xs text-amber-400">{formatMinutes(validReserved)} reserved by active jobs</p>}
               </CardContent>
             </Card>
           </div>
@@ -115,7 +118,7 @@ export default async function BillingPage() {
                 <p className="text-xs text-amber-400">The stored usage counter has reached the configured allocation. Job admission enforcement is not yet connected to this counter.</p>
               )}
               <p className="text-xs leading-relaxed text-neutral-500">
-                Usage metering and quota-based job admission are not yet wired into the processing lifecycle. These figures report the database counters only; they do not imply that completed video duration is currently being charged or that jobs are blocked at the quota boundary.
+                Each submitted job reserves the remaining finite allocation before processing. On completion, ClipForge charges the verified source duration rounded up to the next minute and releases the unused reservation. Failed jobs release their reservation without a usage charge.
               </p>
             </CardContent>
           </Card>
