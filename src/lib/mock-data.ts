@@ -15,59 +15,56 @@ export interface AnalyticsMetric {
   trend: "positive" | "negative" | "neutral";
 }
 
-// 1. Plan Subscriptions Usage Limits Map
 export const planUsage: PlanUsage = {
   plan: "Creator",
   usedMinutes: 382,
   includedMinutes: 600,
   storageUsedGb: 42.5,
-  storageLimitGb: 100.0
+  storageLimitGb: 100.0,
 };
 
-// Helper utility to generate dynamic ISO timestamps relative to runtime
 const getRelativeIsoTimestamp = (offsetHours: number): string => {
   const targetDate = new Date();
   targetDate.setHours(targetDate.getHours() - offsetHours);
   return targetDate.toISOString();
 };
 
-// 2. Mock Multi-Tenant Project Arrays (Matches table: projects)
 export const projects: Project[] = [
   {
     id: "prj_83x9",
     user_id: "usr_demo_01",
+    team_id: null,
     title: "Founder Podcast Episode 42 — Scaling AI Nodes",
     source_url: "https://youtube.com/watch?v=demo",
     storage_path: "raw-ingestion/usr_demo_01/prj_83x9/source.mp4",
     status: "rendering",
     duration: 4180,
-    created_at: getRelativeIsoTimestamp(2), // 2 hours ago
+    created_at: getRelativeIsoTimestamp(2),
   },
   {
     id: "prj_71ka",
     user_id: "usr_demo_01",
-    workspace_id: "wsp_demo_01",
+    team_id: null,
     title: "Creator Economy Masterclass Webinar",
     source_url: null,
     storage_path: "raw-ingestion/usr_demo_01/prj_71ka/upload.mov",
     status: "completed",
     duration: 3600,
-    created_at: getRelativeIsoTimestamp(24), // 1 day ago
+    created_at: getRelativeIsoTimestamp(24),
   },
   {
     id: "prj_64qp",
     user_id: "usr_demo_01",
-    workspace_id: "wsp_demo_01",
+    team_id: null,
     title: "Twitch VOD: Live Launch Stream Processing Loop",
     source_url: "https://twitch.tv/videos/demo",
     storage_path: "raw-ingestion/usr_demo_01/prj_64qp/stream.mkv",
     status: "detecting_highlights",
     duration: 9120,
-    created_at: getRelativeIsoTimestamp(48), // 2 days ago
-  }
+    created_at: getRelativeIsoTimestamp(48),
+  },
 ];
 
-// 3. Mock Active Background Tasks (Matches table: jobs)
 export const jobs: Job[] = [
   {
     id: "job_render_01",
@@ -75,9 +72,12 @@ export const jobs: Job[] = [
     status: "rendering",
     progress: 74,
     stage: "Burning animated subtitles and vertical crops",
+    error: null,
     eta_seconds: 188,
     worker_node_id: "worker_pod_ff_09",
+    artifact_path: null,
     created_at: getRelativeIsoTimestamp(1),
+    updated_at: getRelativeIsoTimestamp(0),
   },
   {
     id: "job_detect_03",
@@ -90,11 +90,10 @@ export const jobs: Job[] = [
     worker_node_id: "worker_pod_ai_12",
     artifact_path: null,
     created_at: getRelativeIsoTimestamp(3),
-    updated_at: getRelativeIsoTimestamp(0)
-  }
+    updated_at: getRelativeIsoTimestamp(0),
+  },
 ];
 
-// 4. Mock High-Viral Clips Extractions (Matches table: clips)
 export const clips: Clip[] = [
   {
     id: "clip_01",
@@ -109,7 +108,7 @@ export const clips: Clip[] = [
     subtitle_density: 82,
     video_url: null,
     subtitle_url: null,
-    created_at: getRelativeIsoTimestamp(20)
+    created_at: getRelativeIsoTimestamp(20),
   },
   {
     id: "clip_02",
@@ -124,7 +123,7 @@ export const clips: Clip[] = [
     subtitle_density: 76,
     video_url: null,
     subtitle_url: null,
-    created_at: getRelativeIsoTimestamp(18)
+    created_at: getRelativeIsoTimestamp(18),
   },
   {
     id: "clip_03",
@@ -139,19 +138,17 @@ export const clips: Clip[] = [
     subtitle_density: 79,
     video_url: null,
     subtitle_url: null,
-    created_at: getRelativeIsoTimestamp(1)
-  }
+    created_at: getRelativeIsoTimestamp(1),
+  },
 ];
 
-// 5. Hardened Interface Analytics Aggregations
 export const analytics: AnalyticsMetric[] = [
   { label: "Clips Rendered", value: "128", delta: "+18%", trend: "positive" },
   { label: "Avg Viral Score", value: "87", delta: "+6 pts", trend: "positive" },
   { label: "Minutes Processed", value: "382", delta: "+41%", trend: "positive" },
-  { label: "Direct Exports", value: "219", delta: "+24%", trend: "positive" }
+  { label: "Direct Exports", value: "219", delta: "+24%", trend: "positive" },
 ];
 
-// 6. Pipeline Execution Core Blueprint Tree Array
 export const pipelineStages = [
   "Asset Ingestion",
   "Whisper Transcription",
@@ -159,5 +156,5 @@ export const pipelineStages = [
   "Clip Segmentation Markers",
   "Subtitle Overlay Engineering",
   "Parallel FFmpeg Vertical Rendering",
-  "Multi-Platform Export Delivery"
+  "Multi-Platform Export Delivery",
 ] as const;
