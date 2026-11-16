@@ -74,6 +74,7 @@ create table public.jobs (
   error text,
   eta_seconds integer,
   worker_node_id text,
+  artifact_path text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -230,9 +231,9 @@ on conflict (id) do update
 set public = false, file_size_limit = excluded.file_size_limit,
     allowed_mime_types = excluded.allowed_mime_types;
 
--- Private edited MP4 artifacts. ZIP is intentionally not allowed in this bucket.
+-- Private generated archives and edited MP4 artifacts.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('generated-clips', 'generated-clips', false, 50000000, array['video/mp4'])
+values ('generated-clips', 'generated-clips', false, 50000000, array['application/zip', 'video/mp4'])
 on conflict (id) do update
 set public = false, file_size_limit = excluded.file_size_limit,
     allowed_mime_types = excluded.allowed_mime_types;
