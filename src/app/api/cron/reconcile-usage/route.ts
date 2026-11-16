@@ -1,0 +1,110 @@
+import { timingSafeEqual } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getStudioJob, getStudioManifest } from "@/services/ava2lon-studio";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function isAuthorized(request: NextRequest): boolean {
+  const expected = process.env.AVA2LON_STUDIO_API_KEY;
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+  if (!expected || !supplied) return false;
+  const expectedBytes = Buffer.from(expected, "utf8");
+  const suppliedBytes = Buffer.from(supplied, "utf8");
+  return expectedBytes.length === suppliedBytes.length && timingSafeEqual(expectedBytes, suppliedBytes);
+}
+
+export async function POST(request: NextRequest) {
+  if (!isAuthorized(request)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const admin = createAdminClient();
+  const { data: reservations, error: queryError } = await admin
+    .from("studio_usage_reservations")
+    .select("job_id, user_id, jobs!inner(id, project_id, worker_node_id, status)")
+    .eq("state", "RESERVED");
+
+  if (queryError) {
+    console.error("Usage reconciliation could not load active reservations:", queryError);
+    return NextResponse.json({ error: "Could not load active usage reservations." }, { status: 503 });
+  }
+
+  let settled = 0;
+  let skipped = 0;
+  let errors = 0;
+
+  for (const reservation of reservations || []) {
+    const joined = reservation.jobs;
+    const job = Array.isArray(joined) ? joined[0] : joined;
+    if (!job?.worker_node_id) {
+      skipped += 1;
+      continue;
+    }
+
+    try {
+      const remote = await getStudioJob(job.worker_node_id);
+      const state = String(remote.state || "PENDING").toUpperCase();
+      const completed = state === "COMPLETED";
+      const failed = state === "FAILED" || state === "CANCELLED";
+      if (!completed && !failed) {
+        skipped += 1;
+        continue;
+      }
+
+      const metrics = remote.metrics || {};
+      let sourceDurationSeconds =
+        typeof metrics.source_duration_seconds === "number" && Number.isFinite(metrics.source_duration_seconds)
+          ? metrics.source_duration_seconds
+          : null;
+
+      if (completed && sourceDurationSeconds === null) {
+        try {
+          const manifest = await getStudioManifest(job.worker_node_id);
+          if (Number.isFinite(manifest.source_duration_seconds) && manifest.source_duration_seconds > 0) {
+            sourceDurationSeconds = manifest.source_duration_seconds;
+          }
+        } catch (manifestError) {
+          console.warn("Usage reconciliation could not read completed job manifest:", manifestError);
+        }
+      }
+
+      if (completed && sourceDurationSeconds === null) {
+        skipped += 1;
+        continue;
+      }
+
+      const { error: settlementError } = await admin.rpc("settle_clipforge_job_quota", {
+        p_user_id: reservation.user_id,
+        p_job_id: reservation.job_id,
+        p_source_duration_seconds: sourceDurationSeconds,
+        p_completed: completed,
+      });
+      if (settlementError) throw settlementError;
+
+      const nextStatus = completed ? "completed" : "failed";
+      const { error: updateError } = await admin
+        .from("jobs")
+        .update({
+          status: nextStatus,
+          progress: 100,
+          stage: completed ? "Clips ready" : (remote.failure_reason || "Studio processing failed"),
+          error: completed ? null : (remote.failure_reason || "Studio processing failed"),
+          ...(sourceDurationSeconds !== null ? { source_duration_seconds: sourceDurationSeconds } : {}),
+        })
+        .eq("id", reservation.job_id);
+      if (updateError) throw updateError;
+
+      settled += 1;
+    } catch (error) {
+      errors += 1;
+      console.error("Usage reconciliation failed for a job:", reservation.job_id, error);
+    }
+  }
+
+  return NextResponse.json(
+    { success: true, scanned: reservations?.length || 0, settled, skipped, errors },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
