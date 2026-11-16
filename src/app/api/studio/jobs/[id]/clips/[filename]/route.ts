@@ -44,7 +44,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       "Content-Type": "video/mp4",
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
-      "Content-Disposition": `inline; filename="${filename}"`,
+      "Content-Disposition": `${request.nextUrl.searchParams.get("download") === "1" ? "attachment" : "inline"}; filename="${filename}"`,
     });
     for (const name of ["accept-ranges", "content-range", "content-length"]) {
       const value = upstream.headers.get(name);
