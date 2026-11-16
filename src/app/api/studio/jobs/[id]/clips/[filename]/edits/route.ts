@@ -15,18 +15,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
   if (authError || !user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { data: job, error: jobError } = await supabase
-    .from("jobs")
-    .select("id, project_id, worker_node_id")
-    .eq("id", id)
-    .maybeSingle();
+    .from("jobs").select("id, project_id, worker_node_id").eq("id", id).maybeSingle();
   if (jobError || !job?.worker_node_id) return NextResponse.json({ error: "Clip not found." }, { status: 404 });
 
   const { data: project, error: projectError } = await supabase
-    .from("projects")
-    .select("id")
-    .eq("id", job.project_id)
-    .eq("user_id", user.id)
-    .maybeSingle();
+    .from("projects").select("id").eq("id", job.project_id).eq("user_id", user.id).maybeSingle();
   if (projectError || !project) return NextResponse.json({ error: "Clip not found." }, { status: 404 });
 
   try {
@@ -35,13 +28,28 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: "Edit settings must be a JSON object." }, { status: 400 });
     }
     if (!Number.isFinite(settings.trim_start) || !Number.isFinite(settings.trim_end) ||
-        settings.trim_start < 0 || settings.trim_end <= settings.trim_start) {
-      return NextResponse.json({ error: "A valid trim range is required." }, { status: 400 });
+        settings.trim_start < 0 || settings.trim_end - settings.trim_start < 0.25) {
+      return NextResponse.json({ error: "A valid trim range of at least 0.25 seconds is required." }, { status: 400 });
     }
     if (!Array.isArray(settings.captions) || settings.captions.length > 300) {
       return NextResponse.json({ error: "A maximum of 300 caption words is allowed." }, { status: 400 });
     }
     const result = await saveStudioClipEdit(job.worker_node_id, filename, settings);
+    const { error: persistError } = await supabase.from("studio_clip_edits").upsert({
+      job_id: job.id,
+      edit_id: result.edit_id,
+      project_id: job.project_id,
+      user_id: user.id,
+      clip_name: filename,
+      settings,
+      state: result.state,
+      failure_reason: result.failure_reason || null,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "job_id,edit_id" });
+    if (persistError) {
+      console.error("Could not persist Studio edit metadata:", persistError);
+      return NextResponse.json({ error: "The edit was created but its durable metadata could not be saved. Retry saving the edit." }, { status: 503 });
+    }
     return NextResponse.json(result, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Studio edit save failed:", error);
