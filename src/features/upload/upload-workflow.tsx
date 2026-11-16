@@ -34,7 +34,9 @@ export function UploadWorkflow() {
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9">("9:16");
   const [captionStyle, setCaptionStyle] = useState<"karaoke" | "bold" | "minimal">("karaoke");
   const [captionPosition, setCaptionPosition] = useState<"top" | "center" | "bottom">("bottom");
-  const [audioCleanup,\n          transition,\n          transitionDuration: Number(transitionDuration), setAudioCleanup] = useState(true);\n  const [transition, setTransition] = useState<"none" | "fade">("fade");\n  const [transitionDuration, setTransitionDuration] = useState("0.5");
+  const [audioCleanup, setAudioCleanup] = useState(true);
+  const [transition, setTransition] = useState<"none" | "fade">("fade");
+  const [transitionDuration, setTransitionDuration] = useState("0.5");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [job, setJob] = useState<JobStatus>({ status: "idle", progress: 0, stage: "Ready for video" });
   const [jobId, setJobId] = useState<string | null>(null);
@@ -128,7 +130,7 @@ export function UploadWorkflow() {
         const response = await fetch("/api/studio/jobs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup }),
+          body: JSON.stringify({ projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration) }),
         });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "Could not submit source URL.");
