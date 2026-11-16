@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Scissors } from "lucide-react";
+import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Scissors, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 type StudioManifestCaption = { start: number; end: number; text: string };
@@ -24,6 +24,11 @@ type StudioManifest = {
   clips: StudioManifestClip[];
   analysis?: Record<string, unknown>;
 };
+type EditState = {
+  edit_id: string;
+  state: "SAVED" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+  failure_reason?: string | null;
+};
 
 export function StudioEditor({ jobId }: { jobId: string }) {
   const [manifest, setManifest] = useState<StudioManifest | null>(null);
@@ -35,6 +40,16 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [trimStart, setTrimStart] = useState(0);
   const [trimEnd, setTrimEnd] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [captions, setCaptions] = useState<StudioManifestCaption[]>([]);
+  const [captionStyle, setCaptionStyle] = useState<"karaoke" | "bold" | "minimal">("karaoke");
+  const [captionPosition, setCaptionPosition] = useState<"top" | "center" | "bottom">("bottom");
+  const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9">("9:16");
+  const [transition, setTransition] = useState<"none" | "fade">("fade");
+  const [transitionDuration, setTransitionDuration] = useState(0.5);
+  const [brandTemplate, setBrandTemplate] = useState<"classic" | "creator" | "clean" | "neon">("classic");
+  const [selectedCaption, setSelectedCaption] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [editState, setEditState] = useState<EditState | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -51,6 +66,10 @@ export function StudioEditor({ jobId }: { jobId: string }) {
           throw new Error("This job has no editable clips in its manifest.");
         }
         setManifest(payload);
+        const analysis = payload.analysis || {};
+        if (["9:16", "1:1", "16:9"].includes(String(analysis.aspect_ratio))) setAspectRatio(analysis.aspect_ratio as "9:16" | "1:1" | "16:9");
+        if (["karaoke", "bold", "minimal"].includes(String(analysis.caption_style))) setCaptionStyle(analysis.caption_style as "karaoke" | "bold" | "minimal");
+        if (["top", "center", "bottom"].includes(String(analysis.caption_position))) setCaptionPosition(analysis.caption_position as "top" | "center" | "bottom");
       })
       .catch((cause) => {
         if (active) setError(cause instanceof Error ? cause.message : "Manifest loading failed.");
@@ -66,20 +85,47 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     ? `/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clip.name)}`
     : "";
 
+  useEffect(() => {
+    if (!clip) return;
+    setCaptions((clip.captions || []).map((caption) => ({ ...caption })));
+    setTrimStart(0);
+    setTrimEnd(clip.duration);
+    setDuration(clip.duration);
+    setCurrentTime(0);
+    setSelectedCaption(0);
+    setEditState(null);
+    setTransition("fade");
+    setTransitionDuration(0.5);
+    setPlaying(false);
+  }, [clip?.name]);
+
+  useEffect(() => {
+    if (!editState || !["QUEUED", "RUNNING"].includes(editState.state)) return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const response = await fetch(
+          `/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(editState.edit_id)}`,
+          { cache: "no-store" },
+        );
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Edit status request failed.");
+        if (active) setEditState(payload as EditState);
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : "Could not check render status.");
+      }
+    }, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [editState?.edit_id, editState?.state, jobId]);
+
   const seek = useCallback((time: number) => {
     const bounded = Math.max(0, Math.min(duration || clip?.duration || 0, time));
     if (videoRef.current) videoRef.current.currentTime = bounded;
     setCurrentTime(bounded);
   }, [clip?.duration, duration]);
-
-  const selectClip = (index: number) => {
-    setSelectedIndex(index);
-    setCurrentTime(0);
-    setDuration(0);
-    setTrimStart(0);
-    setTrimEnd(0);
-    setPlaying(false);
-  };
 
   const onTimeUpdate = () => {
     const video = videoRef.current;
@@ -128,11 +174,57 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     }
   };
 
+  const updateCaption = (index: number, value: string) => {
+    setCaptions((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, text: value } : item));
+  };
+
+  const renderEditedClip = async () => {
+    if (!clip) return;
+    setSaving(true);
+    setError(null);
+    setEditState(null);
+    try {
+      const settings = {
+        trim_start: trimStart,
+        trim_end: trimEnd,
+        captions,
+        aspect_ratio: aspectRatio,
+        caption_style: captionStyle,
+        caption_position: captionPosition,
+        transition,
+        transition_duration: transitionDuration,
+        brand_template: brandTemplate,
+      };
+      const savedResponse = await fetch(
+        `/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clip.name)}/edits`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) },
+      );
+      const saved = await savedResponse.json();
+      if (!savedResponse.ok) throw new Error(saved.error || "Could not save this edit.");
+      setEditState({ edit_id: saved.edit_id, state: "SAVED" });
+
+      const renderResponse = await fetch(
+        `/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(saved.edit_id)}`,
+        { method: "POST" },
+      );
+      const render = await renderResponse.json();
+      if (!renderResponse.ok) throw new Error(render.error || "Could not start the edited export.");
+      setEditState(render as EditState);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Edited export failed.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (loading) {
     return <div className="flex min-h-[50vh] items-center justify-center gap-3 text-sm text-neutral-400"><Loader2 className="h-5 w-5 animate-spin" />Loading Studio manifest…</div>;
   }
-  if (error || !manifest || !clip) {
-    return <div className="mx-auto max-w-2xl rounded-xl border border-red-500/30 bg-red-500/5 p-6 text-sm text-red-300"><AlertCircle className="mb-2 h-5 w-5" />{error || "No clips are available for this job."}<div className="mt-4"><Link href="/dashboard" className="text-neutral-200 underline">Return to dashboard</Link></div></div>;
+  if (error && !manifest) {
+    return <div className="mx-auto max-w-2xl rounded-xl border border-red-500/30 bg-red-500/5 p-6 text-sm text-red-300"><AlertCircle className="mb-2 h-5 w-5" />{error}<div className="mt-4"><Link href="/dashboard" className="text-neutral-200 underline">Return to dashboard</Link></div></div>;
+  }
+  if (!manifest || !clip) {
+    return <div className="mx-auto max-w-2xl rounded-xl border border-neutral-800 p-6 text-sm text-neutral-400">No clips are available for this job.</div>;
   }
 
   return (
@@ -143,8 +235,16 @@ export function StudioEditor({ jobId }: { jobId: string }) {
           <h1 className="text-2xl font-bold tracking-tight text-white">Studio editor</h1>
           <p className="text-xs text-neutral-500">Job {jobId} · {manifest.clips.length} generated clips</p>
         </div>
-        <a href={`${clipUrl}?download=1`} className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-4 py-2 text-sm font-semibold text-neutral-950 hover:bg-emerald-400"><Download className="h-4 w-4" />Download selected clip</a>
+        <div className="flex flex-wrap gap-2">
+          <a href={`${clipUrl}?download=1`} className="inline-flex items-center gap-2 rounded-md border border-neutral-700 px-3 py-2 text-sm text-neutral-200 hover:border-neutral-500"><Download className="h-4 w-4" />Original clip</a>
+          <Button onClick={renderEditedClip} disabled={saving || trimEnd - trimStart < 0.25} className="bg-emerald-500 text-neutral-950 hover:bg-emerald-400">
+            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+            Save & render edit
+          </Button>
+        </div>
       </div>
+
+      {error && <div className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm text-red-300">{error}</div>}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="space-y-4">
@@ -161,7 +261,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                 onLoadedMetadata={(event) => {
                   const length = event.currentTarget.duration;
                   setDuration(length);
-                  setTrimEnd(length);
+                  setTrimEnd((current) => current === 0 || current > length ? length : current);
                 }}
                 onTimeUpdate={onTimeUpdate}
                 onPlay={() => setPlaying(true)}
@@ -169,13 +269,13 @@ export function StudioEditor({ jobId }: { jobId: string }) {
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-800 bg-neutral-950 p-3">
-              <div className="text-xs text-neutral-400">Preview {currentTime.toFixed(2)}s / {(duration || clip.duration).toFixed(2)}s</div>
+              <div className="text-xs text-neutral-400">Source preview {currentTime.toFixed(2)}s / {(duration || clip.duration).toFixed(2)}s</div>
               <Button size="sm" variant="outline" onClick={togglePlayback}>{playing ? <Pause className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}{playing ? "Pause" : "Play selection"}</Button>
             </div>
           </div>
 
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
-            <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white"><Scissors className="h-4 w-4 text-emerald-400" />Trim preview</div>
+            <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white"><Scissors className="h-4 w-4 text-emerald-400" />Timeline trim</div>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="space-y-2 text-xs text-neutral-400">In point · {trimStart.toFixed(2)}s
                 <input className="w-full accent-emerald-500" type="range" min={0} max={duration || clip.duration} step={0.05} value={Math.min(trimStart, duration || clip.duration)} onChange={(event) => setBoundary("in", Number(event.target.value))} />
@@ -184,29 +284,68 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                 <input className="w-full accent-emerald-500" type="range" min={0} max={duration || clip.duration} step={0.05} value={Math.min(trimEnd, duration || clip.duration)} onChange={(event) => setBoundary("out", Number(event.target.value))} />
               </label>
             </div>
-            <p className="mt-3 text-[11px] text-amber-300">Trim points currently control playback preview only. The export action downloads the generated clip unchanged; edited rendering is the next editor-engine integration.</p>
+            <p className="mt-2 text-[11px] text-neutral-500">The selected range is rendered into a new MP4; the original generated clip remains unchanged.</p>
           </section>
 
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
-            <h2 className="mb-3 text-sm font-semibold text-white">Transcript timeline</h2>
-            {clip.captions?.length ? (
-              <div className="flex flex-wrap gap-2">
-                {clip.captions.map((caption, index) => (
-                  <button key={`${caption.start}-${index}`} type="button" onClick={() => seek(caption.start)} className={`rounded-md border px-2 py-1 text-xs transition-colors ${currentTime >= caption.start && currentTime <= caption.end ? "border-emerald-500 bg-emerald-500/15 text-emerald-300" : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-600"}`} title={`Seek to ${caption.start.toFixed(2)} seconds`}>
-                    <span className="mr-1 font-mono text-[10px] text-neutral-500">{caption.start.toFixed(1)}s</span>{caption.text}
-                  </button>
+            <h2 className="mb-3 text-sm font-semibold text-white">Editable word-level transcript</h2>
+            {captions.length ? (
+              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
+                {captions.map((caption, index) => (
+                  <div key={`${caption.start}-${index}`} className={`grid grid-cols-[4.2rem_minmax(0,1fr)] items-center gap-2 rounded-md border p-2 ${selectedCaption === index ? "border-emerald-500/50 bg-emerald-500/5" : "border-neutral-800"}`}>
+                    <button type="button" onClick={() => { setSelectedCaption(index); seek(caption.start); }} className="text-left font-mono text-[10px] text-neutral-500">{caption.start.toFixed(2)}s</button>
+                    <input aria-label={`Caption word ${index + 1}`} maxLength={100} value={caption.text} onFocus={() => setSelectedCaption(index)} onChange={(event) => updateCaption(index, event.target.value)} className="w-full rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-emerald-500" />
+                  </div>
                 ))}
               </div>
             ) : <p className="text-xs text-neutral-500">{clip.transcript || "No word-level transcript was included in this clip manifest."}</p>}
           </section>
+
+          {editState?.state === "COMPLETED" && (
+            <section className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div><h2 className="text-sm font-semibold text-emerald-200">Edited render ready</h2><p className="text-xs text-neutral-400">New MP4 rendered with the saved timeline and caption settings.</p></div>
+                <a href={`/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(editState.edit_id)}/download`} className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-3 py-2 text-sm font-semibold text-neutral-950"><Download className="h-4 w-4" />Download edited MP4</a>
+              </div>
+              <video controls playsInline preload="metadata" src={`/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(editState.edit_id)}/download?preview=1`} className="max-h-[70vh] max-w-full rounded-md" />
+            </section>
+          )}
+          {editState && ["SAVED", "QUEUED", "RUNNING"].includes(editState.state) && (
+            <div className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-950 p-3 text-sm text-neutral-300"><Loader2 className="h-4 w-4 animate-spin text-emerald-400" />{editState.state === "SAVED" ? "Saved edit…" : editState.state === "QUEUED" ? "Queued for rendering…" : "Rendering edited MP4…"}</div>
+          )}
+          {editState?.state === "FAILED" && <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-300">Render failed: {editState.failure_reason || "Unknown rendering error"}</div>}
         </section>
 
         <aside className="space-y-3">
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-3">
+            <h2 className="mb-3 text-sm font-semibold text-white">Output settings</h2>
+            <div className="space-y-3">
+              <label className="block space-y-1 text-xs text-neutral-400">Aspect ratio
+                <select value={aspectRatio} onChange={(event) => setAspectRatio(event.target.value as typeof aspectRatio)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="9:16">9:16 vertical</option><option value="1:1">1:1 square</option><option value="16:9">16:9 landscape</option></select>
+              </label>
+              <label className="block space-y-1 text-xs text-neutral-400">Brand template
+                <select value={brandTemplate} onChange={(event) => setBrandTemplate(event.target.value as typeof brandTemplate)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="classic">Classic · yellow</option><option value="creator">Creator · cyan</option><option value="clean">Clean · white</option><option value="neon">Neon · pink</option></select>
+              </label>
+              <label className="block space-y-1 text-xs text-neutral-400">Caption animation
+                <select value={captionStyle} onChange={(event) => setCaptionStyle(event.target.value as typeof captionStyle)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="karaoke">Karaoke</option><option value="bold">Bold</option><option value="minimal">Minimal</option></select>
+              </label>
+              <label className="block space-y-1 text-xs text-neutral-400">Caption position
+                <select value={captionPosition} onChange={(event) => setCaptionPosition(event.target.value as typeof captionPosition)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option></select>
+              </label>
+              <label className="block space-y-1 text-xs text-neutral-400">Transition
+                <select value={transition} onChange={(event) => setTransition(event.target.value as typeof transition)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="none">None</option><option value="fade">Fade</option></select>
+              </label>
+              {transition === "fade" && <label className="block space-y-1 text-xs text-neutral-400">Fade duration · {transitionDuration.toFixed(2)}s
+                <input type="range" min={0.25} max={1.5} step={0.25} value={transitionDuration} onChange={(event) => setTransitionDuration(Number(event.target.value))} className="w-full accent-emerald-500" />
+              </label>}
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-3">
             <h2 className="mb-3 text-sm font-semibold text-white">Generated clips</h2>
             <div className="space-y-2">
               {manifest.clips.map((item, index) => (
-                <button key={item.name} type="button" onClick={() => selectClip(index)} className={`w-full rounded-lg border p-3 text-left transition-colors ${index === selectedIndex ? "border-emerald-500/60 bg-emerald-500/10" : "border-neutral-800 bg-neutral-900/50 hover:border-neutral-600"}`}>
+                <button key={item.name} type="button" onClick={() => setSelectedIndex(index)} className={`w-full rounded-lg border p-3 text-left transition-colors ${index === selectedIndex ? "border-emerald-500/60 bg-emerald-500/10" : "border-neutral-800 bg-neutral-900/50 hover:border-neutral-600"}`}>
                   <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium text-neutral-100">{item.name}</span><span className="font-mono text-xs text-emerald-300">{Math.round(item.virality_score ?? item.score ?? 0)}/100</span></div>
                   <p className="mt-1 line-clamp-2 text-xs text-neutral-400">{item.transcript || "Transcript unavailable"}</p>
                   <p className="mt-2 text-[10px] text-neutral-500">{Number(item.duration || 0).toFixed(1)} seconds</p>
