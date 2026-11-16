@@ -362,7 +362,27 @@ export function UploadWorkflow() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">\n            <div className="space-y-2">\n              <Label htmlFor="clipforge-transition">Clip transition</Label>\n              <select id="clipforge-transition" value={transition} onChange={(event) => setTransition(event.target.value as "none" | "fade")} disabled={busy} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">\n                <option value="none">None · Hard cut</option>\n                <option value="fade">Fade · Black in/out</option>\n              </select>\n            </div>\n            <div className="space-y-2">\n              <Label htmlFor="clipforge-transition-duration">Fade duration</Label>\n              <select id="clipforge-transition-duration" value={transitionDuration} onChange={(event) => setTransitionDuration(event.target.value)} disabled={busy || transition === "none"} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">\n                <option value="0.25">0.25 seconds</option>\n                <option value="0.5">0.5 seconds</option>\n                <option value="0.75">0.75 seconds</option>\n                <option value="1">1 second</option>\n                <option value="1.5">1.5 seconds</option>\n              </select>\n            </div>\n          </div>\n\n          <label className="flex items-start gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="clipforge-transition">Clip transition</Label>
+              <select id="clipforge-transition" value={transition} onChange={(event) => setTransition(event.target.value as "none" | "fade")} disabled={busy} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">
+                <option value="none">None · Hard cut</option>
+                <option value="fade">Fade · Black in/out</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="clipforge-transition-duration">Fade duration</Label>
+              <select id="clipforge-transition-duration" value={transitionDuration} onChange={(event) => setTransitionDuration(event.target.value)} disabled={busy || transition === "none"} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">
+                <option value="0.25">0.25 seconds</option>
+                <option value="0.5">0.5 seconds</option>
+                <option value="0.75">0.75 seconds</option>
+                <option value="1">1 second</option>
+                <option value="1.5">1.5 seconds</option>
+              </select>
+            </div>
+          </div>
+
+          <label className="flex items-start gap-3 rounded-md border border-neutral-800 bg-neutral-900/40 p-3">
             <input
               type="checkbox"
               checked={audioCleanup}
