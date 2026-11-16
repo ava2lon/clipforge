@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string };
+  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string };
   try {
     body = await request.json();
   } catch {
@@ -25,6 +25,10 @@ export async function POST(request: NextRequest) {
   const projectId = body.projectId?.trim();
   const mediaUrl = body.mediaUrl?.trim();
   const clipPrompt = body.clipPrompt?.trim();
+  const aspectRatio = body.aspectRatio || "9:16";
+  if (!["9:16", "1:1", "16:9"].includes(aspectRatio)) {
+    return NextResponse.json({ error: "Output format must be 9:16, 1:1, or 16:9." }, { status: 400 });
+  }
   if (clipPrompt && clipPrompt.length > 500) {
     return NextResponse.json({ error: "Clip discovery prompt must be 500 characters or fewer." }, { status: 400 });
   }
@@ -94,7 +98,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt);
+    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio);
 
     const { error: updateError } = await supabase
       .from("jobs")
