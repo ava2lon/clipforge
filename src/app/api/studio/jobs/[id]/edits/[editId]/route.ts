@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { downloadStudioClipEdit, getStudioClipEdit } from "@/services/ava2lon-studio";
+import { downloadStudioClipEdit, getStudioClipEdit, renderStudioClipEdit } from "@/services/ava2lon-studio";
 
 export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string; editId: string }> };
@@ -95,7 +95,7 @@ export async function POST(_request: Request, { params }: RouteContext) {
     .from("projects").select("id").eq("id", job.project_id).eq("user_id", user.id).maybeSingle();
   if (projectError || !project) return NextResponse.json({ error: "Edit not found." }, { status: 404 });
   try {
-    const status = await (await import("@/services/ava2lon-studio")).renderStudioClipEdit(job.worker_node_id, editId);
+    const status = await renderStudioClipEdit(job.worker_node_id, editId);
     await supabase.from("studio_clip_edits").update({
       state: status.state, failure_reason: status.failure_reason || null, updated_at: new Date().toISOString(),
     }).eq("job_id", job.id).eq("edit_id", editId);
