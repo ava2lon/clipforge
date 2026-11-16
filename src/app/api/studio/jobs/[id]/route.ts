@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { downloadStudioJob, getStudioJob } from "@/services/ava2lon-studio";
+import { downloadStudioJob, getStudioJob, getStudioManifest } from "@/services/ava2lon-studio";
 
 export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string }> };
@@ -55,9 +55,19 @@ export async function GET(_request: Request, { params }: RouteContext) {
       : state === "PENDING" ? "queued" : "processing";
     const metrics = remote.metrics || {};
     const reportedProgress = typeof metrics.progress === "number" ? metrics.progress : undefined;
-    const sourceDurationSeconds = typeof metrics.source_duration_seconds === "number" && Number.isFinite(metrics.source_duration_seconds)
+    let sourceDurationSeconds = typeof metrics.source_duration_seconds === "number" && Number.isFinite(metrics.source_duration_seconds)
       ? metrics.source_duration_seconds
       : null;
+    if (status === "completed" && sourceDurationSeconds === null) {
+      try {
+        const manifest = await getStudioManifest(job.worker_node_id);
+        if (Number.isFinite(manifest.source_duration_seconds) && manifest.source_duration_seconds > 0) {
+          sourceDurationSeconds = manifest.source_duration_seconds;
+        }
+      } catch (manifestError) {
+        console.error("Completed Studio job has no readable duration metric or manifest:", manifestError);
+      }
+    }
     const progress = status === "completed" ? 100
       : status === "failed" ? 100
       : reportedProgress ?? (status === "queued" ? 0 : Math.max(job.progress || 0, 5));
