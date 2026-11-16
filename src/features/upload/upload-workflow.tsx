@@ -108,6 +108,9 @@ export function UploadWorkflow() {
 
   const uploadBrollAssets = async (): Promise<Array<{ storagePath: string; keywords: string[] }>> => {
     if (brollFiles.length === 0) return [];
+    if (brollFiles.length > MAX_BROLL_FILES || brollFiles.some((item) => !ALLOWED_TYPES.has(item.type) || item.size <= 0 || item.size > MAX_FILE_SIZE) || brollFiles.reduce((total, item) => total + item.size, 0) > MAX_BROLL_TOTAL_SIZE) {
+      throw new Error("Choose up to 3 valid B-roll videos, each no larger than 50MB and 100MB combined.");
+    }
     const keywords = brollKeywords.split(",").map((value) => value.trim()).filter(Boolean);
     if (keywords.length === 0 || keywords.length > 8 || keywords.some((value) => value.length > 40)) {
       throw new Error("Add 1–8 B-roll keywords (each 40 characters or fewer) before uploading B-roll.");
