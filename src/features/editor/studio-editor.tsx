@@ -28,6 +28,8 @@ type EditState = {
   edit_id: string;
   state: "SAVED" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
   failure_reason?: string | null;
+  artifactPersisted?: boolean;
+  persistenceWarning?: string | null;
 };
 type SavedEdit = EditState & {
   clip_name: string;
@@ -424,6 +426,8 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                 <div><h2 className="text-sm font-semibold text-emerald-200">Edited render ready</h2><p className="text-xs text-neutral-400">New MP4 rendered with the saved timeline and caption settings.</p></div>
                 <a href={`/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(editState.edit_id)}/download`} className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-3 py-2 text-sm font-semibold text-neutral-950"><Download className="h-4 w-4" />Download edited MP4</a>
               </div>
+              {editState.persistenceWarning && <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-200">{editState.persistenceWarning}</p>}
+              {!editState.artifactPersisted && !editState.persistenceWarning && <p className="text-xs text-neutral-500">The MP4 is ready. Durable storage confirmation is pending; download it before the backend retention window expires.</p>}
               <video controls playsInline preload="metadata" src={`/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(editState.edit_id)}/download?preview=1`} className="max-h-[70vh] max-w-full rounded-md" />
             </section>
           )}
