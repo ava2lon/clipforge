@@ -8,6 +8,7 @@ interface IngestionInitPayload {
   fileSize: number;
   mimeType: string;
   projectId: string;
+  assetType?: "source" | "broll";
 }
 
 const SOURCE_BUCKET = "source-ingestion-buffers";
@@ -36,6 +37,8 @@ export async function POST(request: NextRequest) {
     }
 
     const { fileName, fileSize, mimeType, projectId } = body;
+    const assetType = body.assetType || "source";
+    if (assetType !== "source" && assetType !== "broll") return NextResponse.json({ error: "assetType must be source or broll." }, { status: 400 });
     if (!fileName || !fileSize || !mimeType || !projectId) {
       return NextResponse.json(
         { error: "fileName, fileSize, mimeType, and projectId are required." },
@@ -68,7 +71,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "File extension does not match a supported video type." }, { status: 415 });
     }
 
-    const storagePath = `${user.id}/${projectId}/${crypto.randomUUID()}.${extension}`;
+    const storagePath = assetType === "broll"
+      ? `${user.id}/${projectId}/broll/${crypto.randomUUID()}.${extension}`
+      : `${user.id}/${projectId}/${crypto.randomUUID()}.${extension}`;
     const { data: upload, error: storageError } = await supabase.storage
       .from(SOURCE_BUCKET)
       .createSignedUploadUrl(storagePath);
