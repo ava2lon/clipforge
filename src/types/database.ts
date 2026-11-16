@@ -42,6 +42,7 @@ export interface UserProfile {
   plan: Plan;
   usage_quota_minutes: number;
   used_minutes: number;
+  reserved_minutes: number;
   created_at: string;
 }
 
@@ -102,6 +103,20 @@ export interface Job {
   eta_seconds: number | null;
   worker_node_id: string | null;
   artifact_path: string | null;
+  reserved_minutes: number;
+  billed_minutes: number;
+  source_duration_seconds: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** public.studio_usage_reservations */
+export interface StudioUsageReservation {
+  job_id: string;
+  user_id: string;
+  reserved_minutes: number;
+  billed_minutes: number;
+  state: "RESERVED" | "SETTLED" | "RELEASED";
   created_at: string;
   updated_at: string;
 }
