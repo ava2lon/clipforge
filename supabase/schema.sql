@@ -18,8 +18,51 @@ create table public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text not null unique,
   plan public.plan not null default 'Free',
+  usage_quota_minutes integer not null default 30,
+  used_minutes integer not null default 0,
   created_at timestamptz not null default now()
 );
+
+
+-- Auth user provisioning. The function is private and cannot be invoked by
+-- anon/authenticated clients; only the auth service can execute it.
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+grant usage on schema private to supabase_auth_admin;
+
+create or replace function private.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  insert into public.profiles (id, email, plan, usage_quota_minutes, used_minutes)
+  values (
+    new.id,
+    coalesce(new.email, new.id::text || '@users.invalid'),
+    'Free',
+    30,
+    0
+  )
+  on conflict (id) do update set email = excluded.email;
+  return new;
+end;
+$;
+
+alter function private.handle_new_user() owner to postgres;
+revoke all on function private.handle_new_user() from public, anon, authenticated;
+grant execute on function private.handle_new_user() to supabase_auth_admin;
+
+create trigger on_auth_user_created
+after insert on auth.users
+for each row execute function private.handle_new_user();
+
+create trigger on_auth_user_email_updated
+after update of email on auth.users
+for each row
+when (old.email is distinct from new.email)
+execute function private.handle_new_user();
 
 create table public.teams (
   id uuid primary key default gen_random_uuid(),
@@ -100,6 +143,7 @@ create index projects_team_id_idx on public.projects (team_id);
 create index projects_user_created_idx on public.projects (user_id, created_at desc);
 create index clips_project_created_idx on public.clips (project_id, created_at);
 create index jobs_project_created_idx on public.jobs (project_id, created_at desc);
+create index jobs_worker_node_id_idx on public.jobs (worker_node_id) where worker_node_id is not null;
 create index studio_clip_edits_project_id_idx on public.studio_clip_edits (project_id);
 create index studio_clip_edits_user_updated_idx on public.studio_clip_edits (user_id, updated_at desc);
 
