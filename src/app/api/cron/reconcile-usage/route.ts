@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json(
-    { success: true, scanned: reservations?.length || 0, settled, skipped, errors },
-    { headers: { "Cache-Control": "no-store" } },
+    { success: errors === 0, scanned: reservations?.length || 0, settled, skipped, errors },
+    { status: errors > 0 ? 503 : 200, headers: { "Cache-Control": "no-store" } },
   );
 }
