@@ -112,7 +112,8 @@ export interface Job {
 
 /** public.studio_usage_reservations */
 export interface StudioUsageReservation {
-  job_id: string;
+  id: string;
+  job_id: string | null;
   user_id: string;
   reserved_minutes: number;
   billed_minutes: number;
