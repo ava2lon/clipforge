@@ -221,7 +221,7 @@ export function UploadWorkflow() {
           </div>
           <CardTitle className="text-xl font-bold">Turn a long video into short clips</CardTitle>
           <CardDescription className="text-neutral-400">
-            Upload a video or provide a direct HTTPS MP4 URL. Social-platform links require an authorized provider connection.
+            Upload a video or paste a public video URL from a supported social platform. No account connection is required; platform access restrictions may still prevent retrieval.
           </CardDescription>
         </CardHeader>
 
@@ -287,7 +287,7 @@ export function UploadWorkflow() {
                   onChange={(event) => setSourceUrl(event.target.value)}
                 />
                 <p className="text-xs text-neutral-500">
-                  Direct HTTPS MP4 links are supported. YouTube, TikTok, Facebook and Instagram links are recognized but require an authorized provider connection before media can be imported.
+                  Public HTTPS MP4 links and supported YouTube, TikTok, Facebook and Instagram URLs are accepted without connecting an account. Retrieval depends on the platform allowing public access; private, login-gated or bot-challenged videos cannot be imported.
                 </p>
               </div>
             )}
