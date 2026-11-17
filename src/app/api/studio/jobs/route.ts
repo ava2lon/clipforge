@@ -170,13 +170,17 @@ export async function POST(request: NextRequest) {
   if (reservationErrorMessage || reservedMinutes === null) {
     // A request timeout can occur after Postgres committed the reservation.
     // Release idempotently before attempting to delete the temporary job row.
-    const { error: releaseError } = await admin.rpc("settle_clipforge_job_quota", {
-      p_user_id: user.id,
-      p_job_id: job.id,
-      p_source_duration_seconds: null,
-      p_completed: false,
-    });
-    if (releaseError && !releaseError.message.toLowerCase().includes("not found")) {
+    try {
+      const { error: releaseError } = await admin.rpc("settle_clipforge_job_quota", {
+        p_user_id: user.id,
+        p_job_id: job.id,
+        p_source_duration_seconds: null,
+        p_completed: false,
+      });
+      if (releaseError && !releaseError.message.toLowerCase().includes("not found")) {
+        console.error("Could not release an uncertain quota reservation:", releaseError);
+      }
+    } catch (releaseError) {
       console.error("Could not release an uncertain quota reservation:", releaseError);
     }
     const { error: cleanupError } = await supabase.from("jobs").delete().eq("id", job.id);
@@ -194,9 +198,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Could not reserve processing quota. Please retry." }, { status: 503 });
   }
 
+  let studioAccepted = false;
+  let acceptedStudioJobId: string | null = null;
   try {
     const maxSourceDurationSeconds = reservedMinutes > 0 ? reservedMinutes * 60 : undefined;
     const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds);
+    studioAccepted = true;
+    acceptedStudioJobId = studioJob.job_id;
 
     // Keep the worker reference in the durable reservation ledger as a recovery
     // path if the jobs-row update below fails after Studio has accepted the job.
@@ -251,14 +259,24 @@ export async function POST(request: NextRequest) {
       { status: 202, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    const { error: releaseError } = await admin.rpc("settle_clipforge_job_quota", {
-      p_user_id: user.id,
-      p_job_id: job.id,
-      p_source_duration_seconds: null,
-      p_completed: false,
-    });
-    if (releaseError) {
-      console.error("Studio submission failed and its quota reservation could not be released:", releaseError);
+    if (!studioAccepted) {
+      try {
+        const { error: releaseError } = await admin.rpc("settle_clipforge_job_quota", {
+          p_user_id: user.id,
+          p_job_id: job.id,
+          p_source_duration_seconds: null,
+          p_completed: false,
+        });
+        if (releaseError) {
+          console.error("Studio submission failed and its quota reservation could not be released:", releaseError);
+        }
+      } catch (releaseError) {
+        console.error("Studio submission failed and its quota reservation could not be released:", releaseError);
+      }
+    } else {
+      // The worker may still be processing. Never release quota after an
+      // ambiguous post-acceptance failure; the reconciliation job must settle it.
+      console.error("Studio accepted the job but follow-up tracking failed; reservation retained:", acceptedStudioJobId);
     }
     await supabase.from("jobs").update({
       status: "failed",
