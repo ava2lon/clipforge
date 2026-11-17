@@ -5,7 +5,6 @@ import { getStudioJob, getStudioManifest } from "@/services/ava2lon-studio";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const dynamic = "force-dynamic";
 
 function isAuthorized(request: NextRequest): boolean {
   const expected = process.env.CRON_SECRET;
@@ -42,14 +41,48 @@ async function reconcileUsage(request: NextRequest) {
   for (const reservation of reservations || []) {
     const joined = reservation.jobs;
     const job = Array.isArray(joined) ? joined[0] : joined;
-    const workerNodeId = reservation.worker_node_id || job?.worker_node_id;
+    const derivedWorkerId = reservation.job_id.replace(/-/g, "");
+    const workerNodeId = reservation.worker_node_id || job?.worker_node_id || derivedWorkerId;
     if (!reservation.job_id || !workerNodeId) {
       skipped += 1;
       continue;
     }
 
     try {
-      const remote = await getStudioJob(workerNodeId);
+      let remote;
+      try {
+        remote = await getStudioJob(workerNodeId);
+      } catch (lookupError) {
+        const message = lookupError instanceof Error ? lookupError.message : String(lookupError);
+        const deterministicWorkerId =
+          reservation.worker_node_id === derivedWorkerId || job?.worker_node_id === derivedWorkerId;
+        if (/HTTP 404\b/.test(message) && deterministicWorkerId) {
+          // A deterministic ID with no backend record means the submit never
+          // committed or the worker lost its durable job record. No processing
+          // can be billed, so mark failed and release the reservation.
+          const { error: updateError } = await admin
+            .from("jobs")
+            .update({
+              status: "failed",
+              progress: 100,
+              stage: "Studio job not found during reconciliation",
+              error: "Studio did not retain the submitted job record; resubmit the source.",
+            })
+            .eq("id", reservation.job_id);
+          if (updateError) throw updateError;
+
+          const { error: settlementError } = await admin.rpc("settle_clipforge_job_quota", {
+            p_user_id: reservation.user_id,
+            p_job_id: reservation.job_id,
+            p_source_duration_seconds: null,
+            p_completed: false,
+          });
+          if (settlementError) throw settlementError;
+          settled += 1;
+          continue;
+        }
+        throw lookupError;
+      }
       const state = String(remote.state || "PENDING").toUpperCase();
       const completed = state === "COMPLETED";
       const failed = state === "FAILED" || state === "CANCELLED";
