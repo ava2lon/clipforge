@@ -447,7 +447,7 @@ with check (
 create or replace function public.reserve_clipforge_job_quota(p_user_id uuid, p_job_id uuid)
 returns integer
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
@@ -508,15 +508,22 @@ create or replace function public.settle_clipforge_job_quota(
 )
 returns table (billed_minutes integer, released_minutes integer, reservation_state text)
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
   v_reservation public.studio_usage_reservations%rowtype;
   v_actual integer := 0;
 begin
-  if p_source_duration_seconds is not null and p_source_duration_seconds < 0 then
-    raise exception 'Source duration cannot be negative';
+  if p_completed is null then
+    raise exception 'Completion state is required';
+  end if;
+
+  if p_source_duration_seconds is not null and (
+    p_source_duration_seconds::text in ('NaN', 'Infinity', '-Infinity')
+    or p_source_duration_seconds < 0
+  ) then
+    raise exception 'Source duration must be finite and non-negative';
   end if;
 
   select * into v_reservation
