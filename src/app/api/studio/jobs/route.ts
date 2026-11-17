@@ -150,7 +150,7 @@ export async function POST(request: NextRequest) {
     const quotaExceeded = reservationError?.message?.includes("USAGE_QUOTA_EXCEEDED");
     if (quotaExceeded) {
       return NextResponse.json(
-        { error: "Your processing quota is exhausted. Upgrade your plan or wait for the next billing cycle." },
+        { error: "Your processing allocation is exhausted. Upgrade your plan or contact support to increase the allocation." },
         { status: 402 },
       );
     }
