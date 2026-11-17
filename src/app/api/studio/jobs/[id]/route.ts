@@ -92,23 +92,6 @@ export async function GET(_request: Request, { params }: RouteContext) {
       : typeof metrics.stage === "string" ? metrics.stage
       : state === "PENDING" ? "Waiting in Ava2lon Studio queue" : "Processing in Ava2lon Studio";
 
-    if (status === "completed" || status === "failed") {
-      const admin = createAdminClient();
-      const { error: settlementError } = await admin.rpc("settle_clipforge_job_quota", {
-        p_user_id: user.id,
-        p_job_id: job.id,
-        p_source_duration_seconds: sourceDurationSeconds,
-        p_completed: status === "completed",
-      });
-      if (settlementError) {
-        console.error("Could not settle ClipForge usage reservation:", settlementError);
-        return NextResponse.json(
-          { error: "Processing finished, but usage settlement is pending. Status will retry automatically.", retryable: true },
-          { status: 503, headers: { "Retry-After": "10", "Cache-Control": "no-store" } },
-        );
-      }
-    }
-
     let artifactPath = job.artifact_path as string | null;
     if (status === "completed" && !artifactPath) {
       try {
@@ -133,6 +116,29 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
     if (updateError) {
       console.error("Failed to synchronize Studio job state:", updateError);
+      return NextResponse.json(
+        { error: "Studio status was retrieved, but the job record could not be synchronized. Retry shortly.", retryable: true },
+        { status: 503, headers: { "Retry-After": "10", "Cache-Control": "no-store" } },
+      );
+    }
+
+    // Persist terminal job state first. If settlement fails, the reservation
+    // remains RESERVED and the scheduled reconciler can safely retry it.
+    if (status === "completed" || status === "failed") {
+      const admin = createAdminClient();
+      const { error: settlementError } = await admin.rpc("settle_clipforge_job_quota", {
+        p_user_id: user.id,
+        p_job_id: job.id,
+        p_source_duration_seconds: sourceDurationSeconds,
+        p_completed: status === "completed",
+      });
+      if (settlementError) {
+        console.error("Could not settle ClipForge usage reservation:", settlementError);
+        return NextResponse.json(
+          { error: "Processing finished, but usage settlement is pending. Status will retry automatically.", retryable: true },
+          { status: 503, headers: { "Retry-After": "10", "Cache-Control": "no-store" } },
+        );
+      }
     }
 
     return NextResponse.json({
