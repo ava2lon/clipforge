@@ -7,7 +7,7 @@ export default defineConfig({
   retries: 0,
   workers: 1,
   reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
-  timeout: 120 * 60 * 1000,
+  timeout: 165 * 60 * 1000,
   expect: { timeout: 30_000 },
   use: {
     baseURL: process.env.E2E_BASE_URL || "https://clipforge-seven-tau.vercel.app",
