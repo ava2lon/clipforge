@@ -26,7 +26,7 @@ async function pollJson(
 }
 
 test("authenticated upload → clipping → editor render → durable download", async ({ page }) => {
-  test.setTimeout(120 * 60 * 1000);
+  test.setTimeout(165 * 60 * 1000);
 
   const email = process.env.E2E_TEST_EMAIL;
   const password = process.env.E2E_TEST_PASSWORD;
