@@ -118,6 +118,7 @@ export interface StudioUsageReservation {
   reserved_minutes: number;
   billed_minutes: number;
   state: "RESERVED" | "SETTLED" | "RELEASED";
+  worker_node_id: string | null;
   created_at: string;
   updated_at: string;
 }
