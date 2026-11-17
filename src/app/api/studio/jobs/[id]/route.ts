@@ -41,7 +41,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
     const admin = createAdminClient();
     const { data: reservation, error: reservationError } = await admin
       .from("studio_usage_reservations")
-      .select("worker_node_id")
+      .select("worker_node_id, state")
       .eq("job_id", job.id)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -49,7 +49,9 @@ export async function GET(_request: Request, { params }: RouteContext) {
     if (reservationError) {
       console.error("Could not recover Studio worker reference from usage ledger:", reservationError);
     }
-    workerNodeId = reservation?.worker_node_id ?? null;
+    workerNodeId = reservation?.state && reservation.state !== "RELEASED"
+      ? (reservation.worker_node_id ?? job.id.replace(/-/g, ""))
+      : null;
   }
 
   if (!workerNodeId) {
