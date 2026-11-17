@@ -162,6 +162,21 @@ export async function POST(request: NextRequest) {
     const maxSourceDurationSeconds = reservedMinutes > 0 ? reservedMinutes * 60 : undefined;
     const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds);
 
+    // Keep the worker reference in the durable reservation ledger as a recovery
+    // path if the jobs-row update below fails after Studio has accepted the job.
+    const { data: linkedReservation, error: reservationLinkError } = await admin
+      .from("studio_usage_reservations")
+      .update({ worker_node_id: studioJob.job_id, updated_at: new Date().toISOString() })
+      .eq("job_id", job.id)
+      .eq("user_id", user.id)
+      .eq("state", "RESERVED")
+      .select("id")
+      .maybeSingle();
+
+    if (reservationLinkError || !linkedReservation) {
+      console.error("Could not persist Studio worker ID to usage ledger:", reservationLinkError);
+    }
+
     const { error: updateError } = await supabase
       .from("jobs")
       .update({
