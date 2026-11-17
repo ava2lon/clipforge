@@ -7,15 +7,18 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function isAuthorized(request: NextRequest): boolean {
-  const expected = process.env.AVA2LON_STUDIO_API_KEY;
-  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!expected || !supplied) return false;
+  const expected = process.env.CRON_SECRET;
+  const authorization = request.headers.get("authorization") || "";
+  const prefix = "Bearer ";
+  if (!expected || !authorization.startsWith(prefix)) return false;
+  const supplied = authorization.slice(prefix.length);
+  if (!supplied) return false;
   const expectedBytes = Buffer.from(expected, "utf8");
   const suppliedBytes = Buffer.from(supplied, "utf8");
   return expectedBytes.length === suppliedBytes.length && timingSafeEqual(expectedBytes, suppliedBytes);
 }
 
-export async function POST(request: NextRequest) {
+async function reconcileUsage(request: NextRequest) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -108,4 +111,14 @@ export async function POST(request: NextRequest) {
     { success: errors === 0, scanned: reservations?.length || 0, settled, skipped, errors },
     { status: errors > 0 ? 503 : 200, headers: { "Cache-Control": "no-store" } },
   );
+}
+
+// Vercel Cron invokes scheduled routes with GET. POST remains available for
+// authenticated operational replays using the same dedicated cron secret.
+export async function GET(request: NextRequest) {
+  return reconcileUsage(request);
+}
+
+export async function POST(request: NextRequest) {
+  return reconcileUsage(request);
 }
