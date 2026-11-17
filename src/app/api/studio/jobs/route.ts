@@ -199,13 +199,19 @@ export async function POST(request: NextRequest) {
   }
 
   const expectedStudioJobId = job.id.replace(/-/g, "");
-  const { error: prelinkError } = await admin
-    .from("studio_usage_reservations")
-    .update({ worker_node_id: expectedStudioJobId, updated_at: new Date().toISOString() })
-    .eq("job_id", job.id)
-    .eq("user_id", user.id)
-    .eq("state", "RESERVED");
-  if (prelinkError) {
+  try {
+    const { error: prelinkError } = await admin
+      .from("studio_usage_reservations")
+      .update({ worker_node_id: expectedStudioJobId, updated_at: new Date().toISOString() })
+      .eq("job_id", job.id)
+      .eq("user_id", user.id)
+      .eq("state", "RESERVED");
+    if (prelinkError) {
+      console.error("Could not prelink deterministic Studio worker ID:", prelinkError);
+    }
+  } catch (prelinkError) {
+    // Continue submission: the jobs row and returned worker ID are secondary
+    // persistence paths, and the reservation remains held if the outcome is ambiguous.
     console.error("Could not prelink deterministic Studio worker ID:", prelinkError);
   }
 
