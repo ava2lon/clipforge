@@ -1,0 +1,80 @@
+name: Authenticated Studio E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: ClipForge deployment to test
+        required: true
+        default: https://clipforge-seven-tau.vercel.app
+        type: string
+      source_url:
+        description: Public MP4/MOV source video (must be under 50 MB)
+        required: true
+        default: https://cdn.jsdelivr.net/gh/dlaneycreative-design/studio-open@main/biscuit/biscuit-from-stray-dog-to-superhero.mp4
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clipforge-authenticated-e2e
+  cancel-in-progress: false
+
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      E2E_BASE_URL: ${{ inputs.base_url }}
+      E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
+      E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+      E2E_PROJECT_ID: ${{ secrets.E2E_PROJECT_ID }}
+      E2E_SOURCE_FILE: artifacts/test-source.mp4
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate E2E credentials
+        shell: bash
+        run: |
+          test -n "$E2E_TEST_EMAIL" || { echo "::error::Missing E2E_TEST_EMAIL repository secret"; exit 1; }
+          test -n "$E2E_TEST_PASSWORD" || { echo "::error::Missing E2E_TEST_PASSWORD repository secret"; exit 1; }
+          test -n "$E2E_PROJECT_ID" || { echo "::error::Missing E2E_PROJECT_ID repository secret"; exit 1; }
+
+      - name: Download E2E source
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          curl --fail --location --retry 3 --retry-delay 2 --max-time 180 \
+            "${{ inputs.source_url }}" -o "$E2E_SOURCE_FILE"
+          size=$(stat -c%s "$E2E_SOURCE_FILE")
+          test "$size" -gt 0
+          test "$size" -le 50000000 || { echo "::error::Source exceeds 50 MB Storage limit"; exit 1; }
+          file "$E2E_SOURCE_FILE"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run authenticated lifecycle
+        run: npm run test:e2e
+
+      - name: Upload Playwright diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clipforge-authenticated-e2e-diagnostics
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
