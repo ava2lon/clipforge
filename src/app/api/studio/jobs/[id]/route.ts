@@ -36,7 +36,23 @@ export async function GET(_request: Request, { params }: RouteContext) {
     return NextResponse.json({ error: "Job not found." }, { status: 404 });
   }
 
-  if (!job.worker_node_id) {
+  let workerNodeId = job.worker_node_id as string | null;
+  if (!workerNodeId) {
+    const admin = createAdminClient();
+    const { data: reservation, error: reservationError } = await admin
+      .from("studio_usage_reservations")
+      .select("worker_node_id")
+      .eq("job_id", job.id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (reservationError) {
+      console.error("Could not recover Studio worker reference from usage ledger:", reservationError);
+    }
+    workerNodeId = reservation?.worker_node_id ?? null;
+  }
+
+  if (!workerNodeId) {
     return NextResponse.json({
       success: true,
       jobId: job.id,
@@ -48,7 +64,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
   }
 
   try {
-    const remote = await getStudioJob(job.worker_node_id);
+    const remote = await getStudioJob(workerNodeId);
     const state = String(remote.state || "PENDING").toUpperCase();
     const status = state === "COMPLETED" ? "completed"
       : state === "FAILED" || state === "CANCELLED" ? "failed"
@@ -60,7 +76,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
       : null;
     if (status === "completed" && sourceDurationSeconds === null) {
       try {
-        const manifest = await getStudioManifest(job.worker_node_id);
+        const manifest = await getStudioManifest(workerNodeId);
         if (Number.isFinite(manifest.source_duration_seconds) && manifest.source_duration_seconds > 0) {
           sourceDurationSeconds = manifest.source_duration_seconds;
         }
@@ -96,7 +112,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
     let artifactPath = job.artifact_path as string | null;
     if (status === "completed" && !artifactPath) {
       try {
-        const artifact = await downloadStudioJob(job.worker_node_id);
+        const artifact = await downloadStudioJob(workerNodeId);
         const bytes = await artifact.arrayBuffer();
         if (bytes.byteLength > 50_000_000) throw new Error("Generated archive exceeds the current 50 MB Supabase Free upload limit.");
         const path = `${user.id}/${job.project_id}/${job.id}.zip`;
@@ -122,7 +138,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
     return NextResponse.json({
       success: true,
       jobId: job.id,
-      studioJobId: job.worker_node_id,
+      studioJobId: workerNodeId,
       status,
       progress,
       stage,
