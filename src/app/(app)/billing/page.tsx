@@ -48,7 +48,7 @@ export default async function BillingPage() {
   const validQuota = typeof rawQuota === "number" && Number.isFinite(rawQuota) ? rawQuota : 0;
   const unlimited = validQuota <= 0;
   const remaining = unlimited ? null : Math.max(0, validQuota - validUsage - validReserved);
-  const progress = unlimited ? 0 : Math.min(100, (validUsage / Math.max(1, validQuota)) * 100);
+  const progress = unlimited ? 0 : Math.min(100, ((validUsage + validReserved) / Math.max(1, validQuota)) * 100);
 
   return (
     <div className="space-y-6">
@@ -110,12 +110,12 @@ export default async function BillingPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex items-end justify-between gap-3 text-xs">
-                <span className="text-neutral-400">Usage against configured quota</span>
+                <span className="text-neutral-400">Used or reserved against configured allocation</span>
                 <span className="font-mono font-semibold tabular-nums text-neutral-200">{unlimited ? "No finite quota" : `${Math.round(progress)}%`}</span>
               </div>
               {!unlimited && <Progress value={progress} className="h-2" />}
               {remaining === 0 && (
-                <p className="text-xs text-amber-400">The stored usage counter has reached the configured allocation. Job admission enforcement is not yet connected to this counter.</p>
+                <p className="text-xs text-amber-400">No processing allocation remains. Minutes are either already used or reserved by active jobs, so new jobs will be blocked until reservations are released or the plan allocation changes.</p>
               )}
               <p className="text-xs leading-relaxed text-neutral-500">
                 Each submitted job reserves the remaining finite allocation before processing. On completion, ClipForge charges the verified source duration rounded up to the next minute and releases the unused reservation. Failed jobs release their reservation without a usage charge.
