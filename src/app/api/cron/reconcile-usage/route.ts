@@ -79,14 +79,6 @@ async function reconcileUsage(request: NextRequest) {
         continue;
       }
 
-      const { error: settlementError } = await admin.rpc("settle_clipforge_job_quota", {
-        p_user_id: reservation.user_id,
-        p_job_id: reservation.job_id,
-        p_source_duration_seconds: sourceDurationSeconds,
-        p_completed: completed,
-      });
-      if (settlementError) throw settlementError;
-
       const nextStatus = completed ? "completed" : "failed";
       const { error: updateError } = await admin
         .from("jobs")
@@ -99,6 +91,16 @@ async function reconcileUsage(request: NextRequest) {
         })
         .eq("id", reservation.job_id);
       if (updateError) throw updateError;
+
+      // Keep the reservation active until the terminal state is durable. If
+      // settlement fails, the next cron run can retry without losing the job.
+      const { error: settlementError } = await admin.rpc("settle_clipforge_job_quota", {
+        p_user_id: reservation.user_id,
+        p_job_id: reservation.job_id,
+        p_source_duration_seconds: sourceDurationSeconds,
+        p_completed: completed,
+      });
+      if (settlementError) throw settlementError;
 
       settled += 1;
     } catch (error) {
