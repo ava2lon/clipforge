@@ -1,0 +1,132 @@
+import { test, expect } from "@playwright/test";
+import path from "node:path";
+import fs from "node:fs";
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function pollJson(
+  request: import("@playwright/test").APIRequestContext,
+  url: string,
+  isTerminal: (payload: Record<string, any>) => boolean,
+  timeoutMs: number,
+) {
+  const deadline = Date.now() + timeoutMs;
+  let lastPayload: Record<string, any> = {};
+  while (Date.now() < deadline) {
+    const response = await request.get(url, { timeout: 60_000 });
+    if (response.ok()) {
+      lastPayload = await response.json();
+      if (isTerminal(lastPayload)) return lastPayload;
+    } else if (![429, 502, 503, 504].includes(response.status())) {
+      throw new Error(`Polling ${url} failed with HTTP ${response.status()}: ${(await response.text()).slice(0, 500)}`);
+    }
+    await wait(10_000);
+  }
+  throw new Error(`Timed out polling ${url}. Last payload: ${JSON.stringify(lastPayload)}`);
+}
+
+test("authenticated upload → clipping → editor render → durable download", async ({ page }) => {
+  test.setTimeout(120 * 60 * 1000);
+
+  const email = process.env.E2E_TEST_EMAIL;
+  const password = process.env.E2E_TEST_PASSWORD;
+  const projectId = process.env.E2E_PROJECT_ID;
+  const sourceFile = process.env.E2E_SOURCE_FILE || path.resolve("artifacts/test-source.mp4");
+
+  for (const [name, value] of Object.entries({ E2E_TEST_EMAIL: email, E2E_TEST_PASSWORD: password, E2E_PROJECT_ID: projectId })) {
+    if (!value) throw new Error(`Missing required workflow secret/environment value: ${name}`);
+  }
+  if (!fs.existsSync(sourceFile)) throw new Error(`E2E source video does not exist: ${sourceFile}`);
+  const sourceStat = fs.statSync(sourceFile);
+  if (sourceStat.size <= 0 || sourceStat.size > 50_000_000) {
+    throw new Error(`E2E source video must be between 1 byte and 50 MB; got ${sourceStat.size} bytes.`);
+  }
+
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(email!);
+  await page.getByLabel("Password").fill(password!);
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await page.waitForURL("**/dashboard", { timeout: 30_000 });
+
+  await page.goto("/dashboard/upload");
+  const projectSelect = page.locator("#clipforge-project-id");
+  await expect(projectSelect).toBeEnabled({ timeout: 30_000 });
+  await projectSelect.selectOption(projectId!);
+
+  await page.locator("#clipforge-video").setInputFiles(sourceFile);
+  const submitResponsePromise = page.waitForResponse((response) =>
+    response.url().includes("/api/studio/jobs") &&
+    response.request().method() === "POST",
+    { timeout: 60_000 },
+  );
+  await page.getByRole("button", { name: "Upload and generate clips" }).click();
+
+  const submitResponse = await submitResponsePromise;
+  expect(submitResponse.status(), await submitResponse.text()).toBe(202);
+  const submitted = await submitResponse.json();
+  expect(submitted.jobId).toMatch(/^[a-f0-9-]{36}$/);
+  const jobId = submitted.jobId as string;
+
+  const job = await pollJson(
+    page.request,
+    `/api/studio/jobs/${jobId}`,
+    (payload) => ["completed", "failed"].includes(String(payload.status).toLowerCase()),
+    110 * 60 * 1000,
+  );
+  expect(job.status, JSON.stringify(job)).toBe("completed");
+  expect(job.artifactPersisted, "The generated ZIP must be persisted in private Supabase Storage").toBe(true);
+
+  const manifestResponse = await page.request.get(`/api/studio/jobs/${jobId}/manifest`);
+  expect(manifestResponse.ok(), await manifestResponse.text()).toBeTruthy();
+  const manifest = await manifestResponse.json();
+  expect(Array.isArray(manifest.clips)).toBe(true);
+  expect(manifest.clips.length, "The source must produce at least one clip").toBeGreaterThan(0);
+
+  const clip = manifest.clips[0];
+  expect(clip.name).toMatch(/^clip-\d{2}\.mp4$/);
+  const clipDuration = Number(clip.duration);
+  expect(clipDuration).toBeGreaterThan(0.25);
+
+  const saveResponse = await page.request.post(
+    `/api/studio/jobs/${jobId}/clips/${clip.name}/edits`,
+    {
+      data: {
+        trim_start: 0,
+        trim_end: Math.min(clipDuration, 10),
+        captions: [],
+        aspect_ratio: "9:16",
+        caption_style: "karaoke",
+        caption_position: "bottom",
+        transition: "none",
+        transition_duration: 0,
+        brand_template: "classic",
+      },
+      timeout: 60_000,
+    },
+  );
+  expect(saveResponse.status(), await saveResponse.text()).toBe(201);
+  const saved = await saveResponse.json();
+  expect(saved.edit_id).toMatch(/^[a-f0-9]{32}$/);
+  const editId = saved.edit_id as string;
+
+  const renderResponse = await page.request.post(`/api/studio/jobs/${jobId}/edits/${editId}`, { timeout: 60_000 });
+  expect(renderResponse.status(), await renderResponse.text()).toBe(202);
+
+  const edit = await pollJson(
+    page.request,
+    `/api/studio/jobs/${jobId}/edits/${editId}`,
+    (payload) => ["COMPLETED", "FAILED"].includes(String(payload.state).toUpperCase()),
+    45 * 60 * 1000,
+  );
+  expect(edit.state, JSON.stringify(edit)).toBe("COMPLETED");
+  expect(edit.artifactPersisted, "Edited MP4 must be persisted in private Supabase Storage").toBe(true);
+
+  const download = await page.request.get(`/api/studio/jobs/${jobId}/edits/${editId}/download`, {
+    timeout: 120_000,
+  });
+  expect(download.ok(), `Edited download failed: HTTP ${download.status()}`).toBeTruthy();
+  expect(download.headers()["content-type"]).toContain("video/mp4");
+  const bytes = await download.body();
+  expect(bytes.byteLength).toBeGreaterThan(1024);
+  expect(bytes.subarray(4, 8).toString("ascii")).toBe("ftyp");
+});
