@@ -49,7 +49,7 @@ async function reconcileUsage(request: NextRequest) {
     }
 
     try {
-      let remote;
+      let remote: Awaited<ReturnType<typeof getStudioJob>>;
       try {
         remote = await getStudioJob(workerNodeId);
       } catch (lookupError) {
