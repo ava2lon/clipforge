@@ -121,6 +121,17 @@ export async function POST(request: NextRequest) {
     brollAssetsForStudio.push({ url: signedBroll.signedUrl, keywords });
   }
 
+  let admin: ReturnType<typeof createAdminClient>;
+  try {
+    admin = createAdminClient();
+  } catch (error) {
+    console.error("ClipForge quota service is unavailable:", error);
+    return NextResponse.json(
+      { error: "Usage reservation is temporarily unavailable. Please retry." },
+      { status: 503 },
+    );
+  }
+
   const { data: job, error: insertError } = await supabase
     .from("jobs")
     .insert({
@@ -139,22 +150,47 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Could not create a job record." }, { status: 500 });
   }
 
-  const admin = createAdminClient();
-  const { data: reservedMinutes, error: reservationError } = await admin.rpc(
-    "reserve_clipforge_job_quota",
-    { p_user_id: user.id, p_job_id: job.id },
-  );
+  let reservedMinutes: number | null = null;
+  let reservationErrorMessage: string | null = null;
+  try {
+    const reservation = await admin.rpc(
+      "reserve_clipforge_job_quota",
+      { p_user_id: user.id, p_job_id: job.id },
+    );
+    reservationErrorMessage = reservation.error?.message ?? null;
+    if (!reservationErrorMessage && typeof reservation.data === "number") {
+      reservedMinutes = reservation.data;
+    } else if (!reservationErrorMessage) {
+      reservationErrorMessage = "Quota reservation returned no allocation.";
+    }
+  } catch (error) {
+    reservationErrorMessage = error instanceof Error ? error.message : "Quota reservation request failed.";
+  }
 
-  if (reservationError || typeof reservedMinutes !== "number") {
-    await supabase.from("jobs").delete().eq("id", job.id);
-    const quotaExceeded = reservationError?.message?.includes("USAGE_QUOTA_EXCEEDED");
+  if (reservationErrorMessage || reservedMinutes === null) {
+    // A request timeout can occur after Postgres committed the reservation.
+    // Release idempotently before attempting to delete the temporary job row.
+    const { error: releaseError } = await admin.rpc("settle_clipforge_job_quota", {
+      p_user_id: user.id,
+      p_job_id: job.id,
+      p_source_duration_seconds: null,
+      p_completed: false,
+    });
+    if (releaseError && !releaseError.message.toLowerCase().includes("not found")) {
+      console.error("Could not release an uncertain quota reservation:", releaseError);
+    }
+    const { error: cleanupError } = await supabase.from("jobs").delete().eq("id", job.id);
+    if (cleanupError) {
+      console.error("Could not remove a job rejected before Studio submission:", cleanupError);
+    }
+    const quotaExceeded = reservationErrorMessage?.includes("USAGE_QUOTA_EXCEEDED");
     if (quotaExceeded) {
       return NextResponse.json(
         { error: "Your processing allocation is exhausted. Upgrade your plan or contact support to increase the allocation." },
         { status: 402 },
       );
     }
-    console.error("Could not reserve ClipForge usage quota:", reservationError);
+    console.error("Could not reserve ClipForge usage quota:", reservationErrorMessage);
     return NextResponse.json({ error: "Could not reserve processing quota. Please retry." }, { status: 503 });
   }
 
@@ -215,12 +251,15 @@ export async function POST(request: NextRequest) {
       { status: 202, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    await admin.rpc("settle_clipforge_job_quota", {
+    const { error: releaseError } = await admin.rpc("settle_clipforge_job_quota", {
       p_user_id: user.id,
       p_job_id: job.id,
       p_source_duration_seconds: null,
       p_completed: false,
     });
+    if (releaseError) {
+      console.error("Studio submission failed and its quota reservation could not be released:", releaseError);
+    }
     await supabase.from("jobs").update({
       status: "failed",
       progress: 100,
