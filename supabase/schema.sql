@@ -150,6 +150,7 @@ create table public.studio_usage_reservations (
   billed_minutes integer not null default 0 check (billed_minutes >= 0),
   state text not null default 'RESERVED'
     check (state in ('RESERVED', 'SETTLED', 'RELEASED')),
+  worker_node_id text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -164,6 +165,7 @@ create index jobs_worker_node_id_idx on public.jobs (worker_node_id) where worke
 create index studio_clip_edits_project_id_idx on public.studio_clip_edits (project_id);
 create index studio_clip_edits_user_updated_idx on public.studio_clip_edits (user_id, updated_at desc);
 create index studio_usage_reservations_user_state_idx on public.studio_usage_reservations (user_id, state, created_at desc);
+create index studio_usage_reservations_worker_node_idx on public.studio_usage_reservations (worker_node_id) where worker_node_id is not null;
 
 alter table public.profiles enable row level security;
 alter table public.teams enable row level security;
