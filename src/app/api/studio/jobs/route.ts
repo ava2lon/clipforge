@@ -259,24 +259,34 @@ export async function POST(request: NextRequest) {
       { status: 202, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    if (!studioAccepted) {
-      try {
-        const { error: releaseError } = await admin.rpc("settle_clipforge_job_quota", {
-          p_user_id: user.id,
-          p_job_id: job.id,
-          p_source_duration_seconds: null,
-          p_completed: false,
-        });
-        if (releaseError) {
-          console.error("Studio submission failed and its quota reservation could not be released:", releaseError);
-        }
-      } catch (releaseError) {
+    if (studioAccepted) {
+      // The worker may still be processing. Never release quota or mark the
+      // job failed after an ambiguous post-acceptance failure.
+      console.error("Studio accepted the job but follow-up tracking failed; reservation retained:", acceptedStudioJobId, error);
+      return NextResponse.json(
+        {
+          success: true,
+          jobId: job.id,
+          studioJobId: acceptedStudioJobId,
+          status: "processing",
+          trackingPending: true,
+        },
+        { status: 202, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    try {
+      const { error: releaseError } = await admin.rpc("settle_clipforge_job_quota", {
+        p_user_id: user.id,
+        p_job_id: job.id,
+        p_source_duration_seconds: null,
+        p_completed: false,
+      });
+      if (releaseError) {
         console.error("Studio submission failed and its quota reservation could not be released:", releaseError);
       }
-    } else {
-      // The worker may still be processing. Never release quota after an
-      // ambiguous post-acceptance failure; the reconciliation job must settle it.
-      console.error("Studio accepted the job but follow-up tracking failed; reservation retained:", acceptedStudioJobId);
+    } catch (releaseError) {
+      console.error("Studio submission failed and its quota reservation could not be released:", releaseError);
     }
     await supabase.from("jobs").update({
       status: "failed",
