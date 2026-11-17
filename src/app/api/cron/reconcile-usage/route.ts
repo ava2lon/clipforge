@@ -5,6 +5,7 @@ import { getStudioJob, getStudioManifest } from "@/services/ava2lon-studio";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const dynamic = "force-dynamic";
 
 function isAuthorized(request: NextRequest): boolean {
   const expected = process.env.CRON_SECRET;
