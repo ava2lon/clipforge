@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { submitAutoClipJob } from "@/services/ava2lon-studio";
+import { getStudioJob, submitAutoClipJob } from "@/services/ava2lon-studio";
 
 export const runtime = "nodejs";
 
@@ -198,11 +198,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Could not reserve processing quota. Please retry." }, { status: 503 });
   }
 
+  const expectedStudioJobId = job.id.replace(/-/g, "");
+  const { error: prelinkError } = await admin
+    .from("studio_usage_reservations")
+    .update({ worker_node_id: expectedStudioJobId, updated_at: new Date().toISOString() })
+    .eq("job_id", job.id)
+    .eq("user_id", user.id)
+    .eq("state", "RESERVED");
+  if (prelinkError) {
+    console.error("Could not prelink deterministic Studio worker ID:", prelinkError);
+  }
+
   let studioAccepted = false;
   let acceptedStudioJobId: string | null = null;
   try {
     const maxSourceDurationSeconds = reservedMinutes > 0 ? reservedMinutes * 60 : undefined;
-    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds);
+    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds, expectedStudioJobId);
     studioAccepted = true;
     acceptedStudioJobId = studioJob.job_id;
 
@@ -247,9 +258,17 @@ export async function POST(request: NextRequest) {
           updateError,
           privilegedUpdateError,
         });
+        // The reservation already contains the deterministic worker ID. Keep
+        // the job admitted and let status polling / cron reconciliation repair it.
         return NextResponse.json(
-          { error: "Studio accepted the job, but tracking could not be saved. Contact support with the job ID.", studioJobId: studioJob.job_id },
-          { status: 500 }
+          {
+            success: true,
+            jobId: job.id,
+            studioJobId: studioJob.job_id,
+            status: "processing",
+            trackingPending: true,
+          },
+          { status: 202, headers: { "Cache-Control": "no-store" } },
         );
       }
     }
@@ -259,6 +278,68 @@ export async function POST(request: NextRequest) {
       { status: 202, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
+    if (!studioAccepted) {
+      try {
+        const recovered = await getStudioJob(expectedStudioJobId);
+        studioAccepted = true;
+        acceptedStudioJobId = recovered.job_id;
+        const recoveredState = String(recovered.state || "PENDING").toUpperCase();
+        console.error("Studio submission response was ambiguous; recovered the deterministic worker job:", {
+          jobId: job.id,
+          studioJobId: recovered.job_id,
+          state: recoveredState,
+        });
+        await admin.from("studio_usage_reservations")
+          .update({ worker_node_id: recovered.job_id, updated_at: new Date().toISOString() })
+          .eq("job_id", job.id)
+          .eq("user_id", user.id);
+        await admin.from("jobs")
+          .update({ worker_node_id: recovered.job_id })
+          .eq("id", job.id);
+        return NextResponse.json(
+          {
+            success: true,
+            jobId: job.id,
+            studioJobId: recovered.job_id,
+            status: recoveredState === "COMPLETED" ? "completed"
+              : recoveredState === "FAILED" || recoveredState === "CANCELLED" ? "failed"
+              : "processing",
+            trackingPending: true,
+          },
+          { status: 202, headers: { "Cache-Control": "no-store" } },
+        );
+      } catch (recoveryError) {
+        const message = recoveryError instanceof Error ? recoveryError.message : String(recoveryError);
+        const statusMatch = message.match(/HTTP (\d{3})/);
+        const httpStatus = statusMatch ? Number(statusMatch[1]) : null;
+        const definitiveNoJob =
+          (httpStatus !== null && httpStatus >= 400 && httpStatus < 500 && ![408, 409, 425, 429].includes(httpStatus)) ||
+          /API_KEY is not configured|URL must use HTTPS/.test(message);
+
+        if (!definitiveNoJob) {
+          // The lookup itself failed, so acceptance is still ambiguous. Keep
+          // the reservation and deterministic worker reference for recovery.
+          console.error("Studio submission and deterministic status lookup are inconclusive; reservation retained:", {
+            jobId: job.id,
+            studioJobId: expectedStudioJobId,
+            error: message,
+          });
+          return NextResponse.json(
+            {
+              success: true,
+              jobId: job.id,
+              studioJobId: expectedStudioJobId,
+              status: "processing",
+              trackingPending: true,
+            },
+            { status: 202, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+
+        console.error("Studio definitively did not create the submitted job:", message);
+      }
+    }
+
     if (studioAccepted) {
       // The worker may still be processing. Never release quota or mark the
       // job failed after an ambiguous post-acceptance failure.
@@ -274,6 +355,7 @@ export async function POST(request: NextRequest) {
         { status: 202, headers: { "Cache-Control": "no-store" } },
       );
     }
+
 
     try {
       const { error: releaseError } = await admin.rpc("settle_clipforge_job_quota", {
