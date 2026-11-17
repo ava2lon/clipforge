@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
   const admin = createAdminClient();
   const { data: reservations, error: queryError } = await admin
     .from("studio_usage_reservations")
-    .select("job_id, user_id, jobs!inner(id, project_id, worker_node_id, status)")
+    .select("job_id, user_id, worker_node_id, jobs!inner(id, project_id, worker_node_id, status)")
     .eq("state", "RESERVED");
 
   if (queryError) {
@@ -38,13 +38,14 @@ export async function POST(request: NextRequest) {
   for (const reservation of reservations || []) {
     const joined = reservation.jobs;
     const job = Array.isArray(joined) ? joined[0] : joined;
-    if (!job?.worker_node_id) {
+    const workerNodeId = reservation.worker_node_id || job?.worker_node_id;
+    if (!reservation.job_id || !workerNodeId) {
       skipped += 1;
       continue;
     }
 
     try {
-      const remote = await getStudioJob(job.worker_node_id);
+      const remote = await getStudioJob(workerNodeId);
       const state = String(remote.state || "PENDING").toUpperCase();
       const completed = state === "COMPLETED";
       const failed = state === "FAILED" || state === "CANCELLED";
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
 
       if (completed && sourceDurationSeconds === null) {
         try {
-          const manifest = await getStudioManifest(job.worker_node_id);
+          const manifest = await getStudioManifest(workerNodeId);
           if (Number.isFinite(manifest.source_duration_seconds) && manifest.source_duration_seconds > 0) {
             sourceDurationSeconds = manifest.source_duration_seconds;
           }
