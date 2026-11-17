@@ -62,8 +62,8 @@ test("authenticated upload → clipping → editor render → durable download",
   await page.getByRole("button", { name: "Upload and generate clips" }).click();
 
   const submitResponse = await submitResponsePromise;
-  expect(submitResponse.status(), await submitResponse.text()).toBe(202);
   const submitted = await submitResponse.json();
+  expect(submitResponse.status(), JSON.stringify(submitted)).toBe(202);
   expect(submitted.jobId).toMatch(/^[a-f0-9-]{36}$/);
   const jobId = submitted.jobId as string;
 
@@ -77,8 +77,8 @@ test("authenticated upload → clipping → editor render → durable download",
   expect(job.artifactPersisted, "The generated ZIP must be persisted in private Supabase Storage").toBe(true);
 
   const manifestResponse = await page.request.get(`/api/studio/jobs/${jobId}/manifest`);
-  expect(manifestResponse.ok(), await manifestResponse.text()).toBeTruthy();
   const manifest = await manifestResponse.json();
+  expect(manifestResponse.ok(), JSON.stringify(manifest)).toBeTruthy();
   expect(Array.isArray(manifest.clips)).toBe(true);
   expect(manifest.clips.length, "The source must produce at least one clip").toBeGreaterThan(0);
 
@@ -104,13 +104,14 @@ test("authenticated upload → clipping → editor render → durable download",
       timeout: 60_000,
     },
   );
-  expect(saveResponse.status(), await saveResponse.text()).toBe(201);
   const saved = await saveResponse.json();
+  expect(saveResponse.status(), JSON.stringify(saved)).toBe(201);
   expect(saved.edit_id).toMatch(/^[a-f0-9]{32}$/);
   const editId = saved.edit_id as string;
 
   const renderResponse = await page.request.post(`/api/studio/jobs/${jobId}/edits/${editId}`, { timeout: 60_000 });
-  expect(renderResponse.status(), await renderResponse.text()).toBe(202);
+  const renderPayload = await renderResponse.json();
+  expect(renderResponse.status(), JSON.stringify(renderPayload)).toBe(202);
 
   const edit = await pollJson(
     page.request,
