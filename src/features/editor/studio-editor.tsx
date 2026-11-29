@@ -38,6 +38,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [selectedCaption, setSelectedCaption] = useState(0);
   const [saving, setSaving] = useState(false);
   const [rendering, setRendering] = useState(false);
+  const [renderSubmissionUncertain, setRenderSubmissionUncertain] = useState(false);
   const [savedDraftFingerprint, setSavedDraftFingerprint] = useState<string | null>(null);
   const [editState, setEditState] = useState<EditState | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -280,8 +281,29 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     }
   };
 
+  const recheckRenderStatus = async () => {
+    if (!editState) return;
+    setRendering(true);
+    try {
+      const response = await fetch(
+        `/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(editState.edit_id)}`,
+        { cache: "no-store" },
+      );
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || `Status check failed (HTTP ${response.status}).`);
+      setEditState(payload as EditState);
+      setRenderSubmissionUncertain(false);
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not reconcile render status.");
+    } finally {
+      setRendering(false);
+    }
+  };
+
   const renderEditedClip = async () => {
-    if (!clip || !editState || isDirty || !["SAVED", "FAILED"].includes(editState.state) || rendering) return;
+    if (!clip || !editState || isDirty || renderSubmissionUncertain
+      || !["SAVED", "FAILED"].includes(editState.state) || rendering) return;
     setRendering(true);
     setError(null);
     try {
@@ -292,8 +314,24 @@ export function StudioEditor({ jobId }: { jobId: string }) {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Could not start the edited export.");
       setEditState(payload as EditState);
+      setRenderSubmissionUncertain(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Edited export failed.");
+      // A lost POST response does not prove that the worker rejected the render.
+      // Reconcile the existing edit before allowing another render submission.
+      try {
+        const statusResponse = await fetch(
+          `/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(editState.edit_id)}`,
+          { cache: "no-store" },
+        );
+        const statusPayload = await statusResponse.json();
+        if (!statusResponse.ok) throw new Error(statusPayload.error || "Could not confirm render status.");
+        setEditState(statusPayload as EditState);
+        setRenderSubmissionUncertain(false);
+        setError(`Render request response was lost; current state was reconciled: ${statusPayload.state}.`);
+      } catch {
+        setRenderSubmissionUncertain(true);
+        setError("The render request outcome is unknown. Recheck its status before retrying; a duplicate render will not be submitted automatically.");
+      }
     } finally {
       setRendering(false);
     }
@@ -323,7 +361,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             Save changes
           </Button>
-          <Button onClick={renderEditedClip} disabled={saving || rendering || isDirty || !editState || !["SAVED", "FAILED"].includes(editState.state)} className="bg-emerald-500 text-neutral-950 hover:bg-emerald-400">
+          <Button onClick={renderEditedClip} disabled={saving || rendering || renderSubmissionUncertain || isDirty || !editState || !["SAVED", "FAILED"].includes(editState.state)} className="bg-emerald-500 text-neutral-950 hover:bg-emerald-400">
             {rendering ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
             {editState?.state === "FAILED" ? "Retry render" : "Render MP4"}
           </Button>
@@ -332,6 +370,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
 
       {error && <div className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm text-red-300">{error}</div>}
       {renderPollingError && <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">{renderPollingError}</div>}
+      {renderSubmissionUncertain && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-200"><span>Render outcome is unconfirmed. Check status before retrying.</span><Button size="sm" variant="outline" onClick={recheckRenderStatus} disabled={rendering}>Recheck status</Button></div>}
       {isDirty && <p role="status" className="text-xs text-amber-300">Unsaved changes — save before rendering or leaving this editor.</p>}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(15rem,0.9fr)_minmax(0,1.6fr)_20rem]">
