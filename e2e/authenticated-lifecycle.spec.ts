@@ -51,23 +51,35 @@ test("authenticated upload → clipping → editor render → durable download",
   // the server action button remains in its Processing state.
   const authAlert = page.getByRole("alert");
   const loginButton = page.getByRole("button", { name: /^(Log in|Processing\.\.\.)$/ });
-  const loginOutcome = await expect.poll(async () => {
+  let loginOutcome = "pending";
+  const loginDeadline = Date.now() + 60_000;
+  while (Date.now() < loginDeadline && loginOutcome === "pending") {
     const pathname = new URL(page.url()).pathname;
-    if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) return "dashboard";
+    if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) {
+      loginOutcome = "dashboard";
+      break;
+    }
 
     const alertText = (await authAlert.innerText().catch(() => "")).trim();
-    if (alertText.length > 0) return `error: ${alertText}`;
+    if (alertText.length > 0) {
+      loginOutcome = `error: ${alertText}`;
+      break;
+    }
 
     const buttonText = (await loginButton.innerText().catch(() => "")).trim();
     const buttonDisabled = await loginButton.isDisabled().catch(() => false);
-    if (buttonText === "Log in" && !buttonDisabled) return "completed-without-redirect";
+    if (buttonText === "Log in" && !buttonDisabled) {
+      loginOutcome = "completed-without-redirect";
+      break;
+    }
 
-    return "pending";
-  }, {
-    timeout: 60_000,
-    intervals: [250, 500, 1_000, 2_000],
-    message: "Login action did not redirect or return a non-empty authentication error.",
-  }).toMatch(/^(dashboard|error: .+|completed-without-redirect)$/);
+    await wait(500);
+  }
+
+  if (loginOutcome === "pending") {
+    const buttonText = (await loginButton.innerText().catch(() => "unavailable")).trim();
+    throw new Error(`Login action timed out after 60 seconds (current path: ${new URL(page.url()).pathname}, button: ${buttonText}).`);
+  }
 
   if (loginOutcome !== "dashboard") {
     const authError = loginOutcome.startsWith("error: ")
