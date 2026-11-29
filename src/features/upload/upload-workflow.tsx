@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import { useEffect, useMemo, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
@@ -10,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { useProjects } from "@/features/projects/use-projects";
 
 type JobState = "idle" | "uploading" | "queued" | "processing" | "completed" | "failed";
 
@@ -27,12 +29,15 @@ const MAX_BROLL_TOTAL_SIZE = 100_000_000;
 const ALLOWED_TYPES = new Set(["video/mp4", "video/quicktime", "video/x-matroska", "video/webm"]);
 
 export function UploadWorkflow() {
-  const [projectId, setProjectId] = useState("");
-  const [projects, setProjects] = useState<Array<{ id: string; title: string }>>([]);
-  const [loadingProjects, setLoadingProjects] = useState(true);
-  const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
-  const [newProjectTitle, setNewProjectTitle] = useState("");
-  const [creatingProject, setCreatingProject] = useState(false);
+  const searchParams = useSearchParams();
+  const {
+    projects,
+    loading: loadingProjects,
+    error: projectLoadError,
+    setError: setProjectLoadError,
+    selectedProjectId: projectId,
+    setSelectedProjectId: setProjectId,
+  } = useProjects();
   const [file, setFile] = useState<File | null>(null);
   const [brollFiles, setBrollFiles] = useState<File[]>([]);
   const [brollKeywords, setBrollKeywords] = useState("");
@@ -57,61 +62,11 @@ export function UploadWorkflow() {
   ), []);
 
   useEffect(() => {
-    let cancelled = false;
-    const loadProjects = async () => {
-      setLoadingProjects(true);
-      setProjectLoadError(null);
-      const { data, error } = await supabase
-        .from("projects")
-        .select("id, title")
-        .order("created_at", { ascending: false });
-      if (cancelled) return;
-      if (error) {
-        setProjectLoadError("Could not load your projects. Refresh the page and try again.");
-      } else {
-        const available = data || [];
-        setProjects(available);
-        if (available.length > 0) setProjectId((current) => current || available[0].id);
-      }
-      setLoadingProjects(false);
-    };
-    void loadProjects();
-    return () => { cancelled = true; };
-  }, [supabase]);
-
-  const createProject = async () => {
-    const title = newProjectTitle.trim();
-    if (!title) {
-      setProjectLoadError("Enter a project name.");
-      return;
+    const requestedProjectId = searchParams.get("projectId");
+    if (requestedProjectId && projects.some((project) => project.id === requestedProjectId)) {
+      setProjectId(requestedProjectId);
     }
-    if (title.length > 100) {
-      setProjectLoadError("Project names must be 100 characters or fewer.");
-      return;
-    }
-
-    setCreatingProject(true);
-    setProjectLoadError(null);
-    try {
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (userError || !user) throw new Error("Your session has expired. Sign in again.");
-
-      const { data, error: insertError } = await supabase
-        .from("projects")
-        .insert({ user_id: user.id, title })
-        .select("id, title")
-        .single();
-      if (insertError) throw insertError;
-
-      setProjects((current) => [data, ...current]);
-      setProjectId(data.id);
-      setNewProjectTitle("");
-    } catch (createError) {
-      setProjectLoadError(createError instanceof Error ? createError.message : "Could not create your project.");
-    } finally {
-      setCreatingProject(false);
-    }
-  };
+  }, [searchParams, projects, setProjectId]);
 
   useEffect(() => {
     if (!jobId || job.status === "completed" || job.status === "failed") return;
@@ -334,20 +289,10 @@ export function UploadWorkflow() {
             </select>
             {projectLoadError && <p role="alert" className="text-xs text-red-300">{projectLoadError}</p>}
             {!loadingProjects && projects.length === 0 && (
-              <div className="space-y-2 rounded-md border border-neutral-800 bg-neutral-900/30 p-3">
-                <p className="text-xs text-neutral-400">Create a project to organize this video and its generated clips.</p>
-                <Label htmlFor="clipforge-new-project-title">New project name</Label>
-                <Input
-                  id="clipforge-new-project-title"
-                  value={newProjectTitle}
-                  maxLength={100}
-                  placeholder="e.g. Product launch campaign"
-                  disabled={creatingProject}
-                  onChange={(event) => setNewProjectTitle(event.target.value)}
-                />
-                <Button type="button" onClick={createProject} disabled={creatingProject || !newProjectTitle.trim()} className="w-full">
-                  {creatingProject ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  {creatingProject ? "Creating project..." : "Create project"}
+              <div className="rounded-md border border-neutral-800 bg-neutral-900/30 p-3">
+                <p className="mb-2 text-xs text-neutral-400">Create a project before ingesting a video.</p>
+                <Button asChild type="button" variant="outline" className="w-full border-neutral-700">
+                  <Link href="/dashboard/projects">Open Projects</Link>
                 </Button>
               </div>
             )}
