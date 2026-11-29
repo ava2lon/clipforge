@@ -197,7 +197,7 @@ export function DashboardOverview() {
                   <div key={job.id} className="rounded-lg border border-neutral-800 bg-neutral-950/40 p-4 relative overflow-hidden group hover:border-neutral-700 transition-colors">
                     <div className="mb-3 flex items-start justify-between gap-3">
                       <div>
-                        <Link href={`/dashboard/projects/${job.id}`} className="font-semibold text-sm text-neutral-200 hover:text-emerald-400 transition-colors line-clamp-1">
+                        <Link href={`/dashboard/upload?projectId=${encodeURIComponent(job.id)}`} className="font-semibold text-sm text-neutral-200 hover:text-emerald-400 transition-colors line-clamp-1">
                           {job.title}
                         </Link>
                         <p className="text-xs text-neutral-400 font-mono capitalize mt-1 flex items-center gap-1.5">
@@ -273,7 +273,7 @@ export function DashboardOverview() {
               recentClips.map((clip) => (
                 <div key={clip.id} className="flex items-center justify-between rounded-lg border border-neutral-800/60 bg-neutral-950/20 p-3 hover:border-neutral-700 transition-colors">
                   <div className="min-w-0 flex-1 pr-4">
-                    <Link href={`/dashboard/editor/${clip.id}`} className="font-medium text-sm text-neutral-200 hover:text-emerald-400 transition-colors truncate block">
+                    <Link href="/dashboard/clips" className="font-medium text-sm text-neutral-200 hover:text-emerald-400 transition-colors truncate block">
                       {clip.title || "Refining Video Title Block"}
                     </Link>
                     <p className="text-xs text-neutral-500 font-mono mt-1">
