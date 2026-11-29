@@ -30,10 +30,9 @@ test("authenticated upload → clipping → editor render → durable download",
 
   const email = process.env.E2E_TEST_EMAIL;
   const password = process.env.E2E_TEST_PASSWORD;
-  const projectId = process.env.E2E_PROJECT_ID;
   const sourceFile = process.env.E2E_SOURCE_FILE || path.resolve("artifacts/test-source.mp4");
 
-  for (const [name, value] of Object.entries({ E2E_TEST_EMAIL: email, E2E_TEST_PASSWORD: password, E2E_PROJECT_ID: projectId })) {
+  for (const [name, value] of Object.entries({ E2E_TEST_EMAIL: email, E2E_TEST_PASSWORD: password })) {
     if (!value) throw new Error(`Missing required workflow secret/environment value: ${name}`);
   }
   if (!fs.existsSync(sourceFile)) throw new Error(`E2E source video does not exist: ${sourceFile}`);
@@ -65,7 +64,21 @@ test("authenticated upload → clipping → editor render → durable download",
   await page.goto("/dashboard/upload");
   const projectSelect = page.locator("#clipforge-project-id");
   await expect(projectSelect).toBeEnabled({ timeout: 30_000 });
-  await projectSelect.selectOption(projectId!);
+  const projectOptions = await projectSelect.locator("option").evaluateAll((options) =>
+    options
+      .map((option) => ({
+        value: (option as HTMLOptionElement).value,
+        label: option.textContent?.trim() ?? "",
+      }))
+      .filter((option) => option.value && !/^(select|choose)(\\s|$)/i.test(option.label)),
+  );
+  expect(
+    projectOptions.length,
+    "The signed-in test account must own at least one project. Create a dedicated test project in ClipForge first.",
+  ).toBeGreaterThan(0);
+  // Select the first project returned for this authenticated account. No project
+  // UUID needs to be stored as a GitHub secret.
+  await projectSelect.selectOption(projectOptions[0].value);
 
   await page.locator("#clipforge-video").setInputFiles(sourceFile);
   const submitResponsePromise = page.waitForResponse((response) =>
