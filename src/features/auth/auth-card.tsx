@@ -83,7 +83,7 @@ export function AuthCard({ mode }: AuthCardProps) {
         <CardContent>
           {/* Status Display Messages */}
           {errorMessage && (
-            <div className="mb-4 rounded bg-destructive/10 p-3 text-sm font-medium text-destructive">
+            <div role="alert" className="mb-4 rounded bg-destructive/10 p-3 text-sm font-medium text-destructive">
               {errorMessage}
             </div>
           )}
