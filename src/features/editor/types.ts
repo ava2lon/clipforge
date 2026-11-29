@@ -1,0 +1,68 @@
+export type AspectRatio = "9:16" | "1:1" | "16:9";
+export type CaptionStyle = "karaoke" | "bold" | "minimal";
+export type CaptionPosition = "top" | "center" | "bottom";
+export type TransitionType = "none" | "fade";
+export type BrandTemplate = "classic" | "creator" | "clean" | "neon";
+
+export type StudioManifestCaption = {
+  start: number;
+  end: number;
+  text: string;
+};
+
+export type StudioManifestClip = {
+  name: string;
+  start: number;
+  end: number;
+  duration: number;
+  score: number;
+  virality_score: number;
+  transcript: string;
+  captions: StudioManifestCaption[];
+  score_factors?: Record<string, number>;
+  score_reasons?: string[];
+};
+
+export type StudioManifest = {
+  job_id: string;
+  source_duration_seconds: number;
+  clips: StudioManifestClip[];
+  analysis?: Record<string, unknown>;
+};
+
+export type ClipEditDraft = {
+  trimStart: number;
+  trimEnd: number;
+  captions: StudioManifestCaption[];
+  aspectRatio: AspectRatio;
+  captionStyle: CaptionStyle;
+  captionPosition: CaptionPosition;
+  transition: TransitionType;
+  transitionDuration: number;
+  brandTemplate: BrandTemplate;
+};
+
+export type ClipEditPayload = {
+  trim_start: number;
+  trim_end: number;
+  captions: StudioManifestCaption[];
+  aspect_ratio: AspectRatio;
+  caption_style: CaptionStyle;
+  caption_position: CaptionPosition;
+  transition: TransitionType;
+  transition_duration: number;
+  brand_template: BrandTemplate;
+};
+
+export type EditState = {
+  edit_id: string;
+  state: "SAVED" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+  failure_reason?: string | null;
+  artifactPersisted?: boolean;
+  persistenceWarning?: string | null;
+};
+
+export type SavedEdit = EditState & {
+  clip_name: string;
+  settings: ClipEditPayload;
+};
