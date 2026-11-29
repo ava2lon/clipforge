@@ -57,9 +57,8 @@ Configure these **GitHub Actions repository secrets** before dispatching the wor
 
 - `E2E_TEST_EMAIL`: email of a dedicated, confirmed Supabase test account.
 - `E2E_TEST_PASSWORD`: that test account's password.
-- `E2E_PROJECT_ID`: UUID of a project owned by the test account.
 
-Use a dedicated test account and project. Each run overwrites that project's source attachment and creates a processing job and editor artifact; do not point it at a real customer's project. The workflow defaults to the production deployment but supports an alternate `base_url` input. Its `source_url` input must resolve to an HTTPS video no larger than 50 MB and accepted by the backend. The default fixture is distributed under CC BY 4.0; attribution: `Biscuit by The Studio (thestudio.io), CC BY 4.0`.
+Use a dedicated test account with at least one dedicated project. The test automatically selects the first project available to that account, so no project UUID secret is required. Each run overwrites that project's source attachment and creates a processing job and editor artifact; do not point it at a real customer's project. The workflow defaults to the production deployment but supports an alternate `base_url` input. Its `source_url` input must resolve to an HTTPS video no larger than 50 MB and accepted by the backend. The default fixture is distributed under CC BY 4.0; attribution: `Biscuit by The Studio (thestudio.io), CC BY 4.0`.
 
 Run it from GitHub Actions → **Authenticated Studio E2E** → **Run workflow**. The workflow is manual by design because it consumes media-processing quota and creates durable test artifacts. Playwright traces, screenshots, and HTML reports are retained as a seven-day workflow artifact on completion or failure.
 
