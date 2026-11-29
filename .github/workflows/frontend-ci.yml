@@ -1,0 +1,66 @@
+name: Frontend CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - main
+      - frontend/restructure-stage-3-ingestion
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck-and-test-discovery:
+    name: TypeScript and Playwright discovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-package-lock
+
+      - name: Dependency audit report
+        shell: bash
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json" || audit_status=$?
+          node <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/npm-audit.json', 'utf8'));
+          if (report.error) {
+            console.error('npm audit failed:', JSON.stringify(report.error));
+            process.exit(1);
+          }
+          const counts = report.metadata?.vulnerabilities ?? {};
+          console.log('Dependency audit totals:', JSON.stringify(counts));
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            const advisories = (item.via ?? []).filter(v => typeof v === 'object');
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              fixAvailable: item.fixAvailable,
+              advisories: advisories.map(v => ({ title: v.title, url: v.url, range: v.range }))
+            }));
+          }
+          NODE
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: Validate Playwright test discovery
+        run: npx playwright test --list

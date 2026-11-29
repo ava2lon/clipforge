@@ -16,15 +16,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }> };
+  let body: { clientJobId?: string; projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }> };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
   }
 
+  const clientJobId = body.clientJobId?.trim().toLowerCase();
   const projectId = body.projectId?.trim();
   const mediaUrl = body.mediaUrl?.trim();
+  if (!clientJobId || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(clientJobId)) {
+    return NextResponse.json({ error: "A valid clientJobId UUID v4 is required for safe submission recovery." }, { status: 400 });
+  }
   const clipPrompt = body.clipPrompt?.trim();
   const aspectRatio = body.aspectRatio || "9:16";
   const captionStyle = body.captionStyle || "karaoke";
@@ -64,6 +68,34 @@ export async function POST(request: NextRequest) {
 
   if (projectError || !project) {
     return NextResponse.json({ error: "Project not found or access denied." }, { status: 404 });
+  }
+
+  // The client chooses the UUID before sending the request. Replays (including
+  // requests whose original HTTP response was lost) resolve to the same job row.
+  const { data: existingJob, error: existingJobError } = await supabase
+    .from("jobs")
+    .select("id, project_id, status, progress, stage")
+    .eq("id", clientJobId)
+    .maybeSingle();
+
+  if (existingJobError) {
+    console.error("Could not check idempotent ClipForge job:", existingJobError);
+    return NextResponse.json({ error: "Could not verify the submission request. Retry safely with the same request ID." }, { status: 503 });
+  }
+  if (existingJob) {
+    if (existingJob.project_id !== project.id) {
+      return NextResponse.json({ error: "This request ID is already associated with another project." }, { status: 409 });
+    }
+    return NextResponse.json({
+      success: true,
+      jobId: existingJob.id,
+      status: existingJob.status === "completed" ? "completed"
+        : existingJob.status === "failed" ? "failed" : "processing",
+      progress: existingJob.progress,
+      stage: existingJob.stage,
+      trackingPending: true,
+      idempotentReplay: true,
+    }, { status: 202, headers: { "Cache-Control": "no-store" } });
   }
 
   let sourceUrl = mediaUrl;
@@ -135,6 +167,7 @@ export async function POST(request: NextRequest) {
   const { data: job, error: insertError } = await supabase
     .from("jobs")
     .insert({
+      id: clientJobId,
       project_id: project.id,
       status: "queued",
       progress: 0,
@@ -146,8 +179,31 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (insertError || !job) {
+    // A concurrent replay may have inserted the same idempotency key first.
+    if (insertError?.code === "23505") {
+      const { data: replayedJob, error: replayLookupError } = await supabase
+        .from("jobs")
+        .select("id, project_id, status, progress, stage")
+        .eq("id", clientJobId)
+        .maybeSingle();
+      if (!replayLookupError && replayedJob && replayedJob.project_id === project.id) {
+        return NextResponse.json({
+          success: true,
+          jobId: replayedJob.id,
+          status: replayedJob.status === "completed" ? "completed"
+            : replayedJob.status === "failed" ? "failed" : "processing",
+          progress: replayedJob.progress,
+          stage: replayedJob.stage,
+          trackingPending: true,
+          idempotentReplay: true,
+        }, { status: 202, headers: { "Cache-Control": "no-store" } });
+      }
+      if (!replayLookupError && replayedJob) {
+        return NextResponse.json({ error: "This request ID is already associated with another project." }, { status: 409 });
+      }
+    }
     console.error("Failed to create ClipForge job record:", insertError);
-    return NextResponse.json({ error: "Could not create a job record." }, { status: 500 });
+    return NextResponse.json({ error: "Could not create a job record. Retry with the same request ID." }, { status: 500 });
   }
 
   let reservedMinutes: number | null = null;
