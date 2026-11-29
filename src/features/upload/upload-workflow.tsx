@@ -120,7 +120,7 @@ export function UploadWorkflow() {
     if (!jobId) return;
 
     let cancelled = false;
-    let timer: ReturnType<typeof window.setTimeout> | undefined;
+    let timer: number | undefined;
     let activeController: AbortController | undefined;
     let consecutiveFailures = 0;
     let serverRetryAfterMs = 0;
