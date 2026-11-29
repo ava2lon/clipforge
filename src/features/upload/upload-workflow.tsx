@@ -58,6 +58,9 @@ async function submitJobSafely(clientJobId: string, requestBody: Record<string, 
     try { response = await send(); } catch {
       return { jobId: clientJobId, status: "processing", trackingPending: true };
     }
+    if (response.status >= 500) {
+      return { jobId: clientJobId, status: "processing", trackingPending: true };
+    }
   }
 
   const payload = await response.json().catch(() => ({}));
@@ -402,6 +405,7 @@ export function UploadWorkflow() {
       setJob({ status: "processing", progress: 5, stage: submitPayload.trackingPending ? "Submission received; recovering job tracking" : "Queued in Ava2lon Studio" });
     } catch (submitError) {
       window.sessionStorage.removeItem(LAST_JOB_SESSION_KEY);
+      window.sessionStorage.removeItem(LAST_JOB_REQUEST_KEY);
       setJobId(null);
       const message = submitError instanceof Error ? submitError.message : "Video processing failed.";
       setError(message);
