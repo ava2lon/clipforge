@@ -121,6 +121,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setCurrentTime(0);
     setSelectedCaption(0);
     setEditState(null);
+    setRenderSubmissionUncertain(false);
     setSavedDraftFingerprint(null);
     setTransition("fade");
     setTransitionDuration(0.5);
@@ -274,6 +275,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         persistenceWarning: saved.persistenceWarning || null,
       });
       setSavedDraftFingerprint(currentDraftFingerprint);
+      setRenderSubmissionUncertain(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save this edit.");
     } finally {
