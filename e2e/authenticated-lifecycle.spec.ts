@@ -90,8 +90,9 @@ test("authenticated upload → clipping → editor render → durable download",
 
   await page.goto("/dashboard/upload");
   const projectSelect = page.locator("#clipforge-project-id");
-  await expect(projectSelect).toBeEnabled({ timeout: 30_000 });
-  const projectOptions = await projectSelect.locator("option").evaluateAll((options) =>
+  await expect(projectSelect.locator("option").first()).not.toHaveText("Loading projects...", { timeout: 30_000 });
+
+  let projectOptions = await projectSelect.locator("option").evaluateAll((options) =>
     options
       .map((option) => ({
         value: (option as HTMLOptionElement).value,
@@ -99,10 +100,27 @@ test("authenticated upload → clipping → editor render → durable download",
       }))
       .filter((option) => option.value),
   );
-  expect(
-    projectOptions.length,
-    "The signed-in test account must own at least one project. Create a dedicated test project in ClipForge first.",
-  ).toBeGreaterThan(0);
+
+  // Dedicated E2E accounts may start without a project. Exercise the same
+  // first-party project-creation flow exposed to normal users.
+  if (projectOptions.length === 0) {
+    await page.getByLabel("New project name").fill(`E2E lifecycle ${new Date().toISOString()}`);
+    await page.getByRole("button", { name: "Create project", exact: true }).click();
+    await expect(projectSelect).toBeEnabled({ timeout: 30_000 });
+    await expect.poll(async () => projectSelect.locator("option").count(), { timeout: 30_000 }).toBeGreaterThan(1);
+    projectOptions = await projectSelect.locator("option").evaluateAll((options) =>
+      options
+        .map((option) => ({
+          value: (option as HTMLOptionElement).value,
+          label: option.textContent?.trim() ?? "",
+        }))
+        .filter((option) => option.value),
+    );
+  } else {
+    await expect(projectSelect).toBeEnabled({ timeout: 30_000 });
+  }
+
+  expect(projectOptions.length, "The authenticated account must have a selectable project.").toBeGreaterThan(0);
   // Select the first project returned for this authenticated account. No project
   // UUID needs to be stored as a GitHub secret.
   await projectSelect.selectOption(projectOptions[0].value);
