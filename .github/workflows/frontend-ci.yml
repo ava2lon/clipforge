@@ -8,6 +8,7 @@ on:
       - main
       - frontend/restructure-stage-3-ingestion
       - frontend/restructure-stage-4-clip-library
+      - frontend/restructure-stage-5-studio-editor
 
 permissions:
   contents: read
