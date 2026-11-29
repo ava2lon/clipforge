@@ -46,19 +46,34 @@ test("authenticated upload → clipping → editor render → durable download",
   await page.getByLabel("Password").fill(password!);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
 
-  // Server-action authentication either redirects to the dashboard or renders
-  // the Supabase error inline. Wait for either outcome so invalid credentials,
-  // unverified accounts, and auth configuration failures are reported directly.
-  await expect.poll(async () => {
+  // The alert container is mounted even when empty. Only treat it as an
+  // authentication failure when it contains actual text, and keep waiting while
+  // the server action button remains in its Processing state.
+  const authAlert = page.getByRole("alert");
+  const loginButton = page.getByRole("button", { name: /^(Log in|Processing\.\.\.)$/ });
+  const loginOutcome = await expect.poll(async () => {
     const pathname = new URL(page.url()).pathname;
     if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) return "dashboard";
-    if (await page.getByRole("alert").isVisible().catch(() => false)) return "error";
-    return "pending";
-  }, { timeout: 45_000, message: "Login did not redirect or return a visible authentication error." }).not.toBe("pending");
 
-  if (!new URL(page.url()).pathname.startsWith("/dashboard")) {
-    const authError = await page.getByRole("alert").innerText().catch(() => "No authentication error was rendered.");
-    throw new Error(`Authentication failed before upload: ${authError}`);
+    const alertText = (await authAlert.innerText().catch(() => "")).trim();
+    if (alertText.length > 0) return `error: ${alertText}`;
+
+    const buttonText = (await loginButton.innerText().catch(() => "")).trim();
+    const buttonDisabled = await loginButton.isDisabled().catch(() => false);
+    if (buttonText === "Log in" && !buttonDisabled) return "completed-without-redirect";
+
+    return "pending";
+  }, {
+    timeout: 60_000,
+    intervals: [250, 500, 1_000, 2_000],
+    message: "Login action did not redirect or return a non-empty authentication error.",
+  }).toMatch(/^(dashboard|error: .+|completed-without-redirect)$/);
+
+  if (loginOutcome !== "dashboard") {
+    const authError = loginOutcome.startsWith("error: ")
+      ? loginOutcome.slice("error: ".length)
+      : "Login action completed but did not navigate to /dashboard.";
+    throw new Error(`Authentication failed before upload: ${authError} (current path: ${new URL(page.url()).pathname})`);
   }
 
   await page.goto("/dashboard/upload");
