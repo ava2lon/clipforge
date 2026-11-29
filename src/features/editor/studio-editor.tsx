@@ -5,9 +5,18 @@ import Link from "next/link";
 import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Plus, Scissors, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-import type { EditState, SavedEdit, StudioManifest, StudioManifestCaption, StudioManifestClip } from "./types";
+import type { ClipEditDraft, EditState, SavedEdit, StudioManifest, StudioManifestCaption, StudioManifestClip } from "./types";
 import { parseStudioManifest, toClipEditPayload } from "./adapters/clip-edit-adapter";
 import { useEditRenderStatus } from "./hooks/use-edit-render-status";
+
+function editDraftFingerprint(draft: ClipEditDraft): string {
+  return JSON.stringify({
+    ...draft,
+    captions: draft.captions
+      .map((caption) => ({ ...caption, text: caption.text.trim() }))
+      .filter((caption) => caption.text.length > 0),
+  });
+}
 
 export function StudioEditor({ jobId }: { jobId: string }) {
   const [manifest, setManifest] = useState<StudioManifest | null>(null);
@@ -28,10 +37,46 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [brandTemplate, setBrandTemplate] = useState<"classic" | "creator" | "clean" | "neon">("classic");
   const [selectedCaption, setSelectedCaption] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [rendering, setRendering] = useState(false);
+  const [savedDraftFingerprint, setSavedDraftFingerprint] = useState<string | null>(null);
   const [editState, setEditState] = useState<EditState | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const handleRenderStatus = useCallback((next: EditState) => setEditState(next), []);
   const renderPollingError = useEditRenderStatus({ jobId, editState, onUpdate: handleRenderStatus });
+  const currentDraft: ClipEditDraft = {
+    trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition,
+    transition, transitionDuration, brandTemplate,
+  };
+  const currentDraftFingerprint = editDraftFingerprint(currentDraft);
+  const isDirty = savedDraftFingerprint !== currentDraftFingerprint;
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const guardInternalNavigation = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a[href]") as HTMLAnchorElement | null;
+      if (!anchor || anchor.hasAttribute("download")) return;
+      const destination = new URL(anchor.href, window.location.href);
+      if (destination.origin !== window.location.origin
+        || destination.pathname.startsWith("/api/")
+        || destination.pathname === window.location.pathname) return;
+      if (!window.confirm("You have unsaved editor changes. Leave this page and discard them?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    document.addEventListener("click", guardInternalNavigation, true);
+    return () => {
+      window.removeEventListener("beforeunload", warnBeforeUnload);
+      document.removeEventListener("click", guardInternalNavigation, true);
+    };
+  }, [isDirty]);
 
   useEffect(() => {
     let active = true;
@@ -75,6 +120,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setCurrentTime(0);
     setSelectedCaption(0);
     setEditState(null);
+    setSavedDraftFingerprint(null);
     setTransition("fade");
     setTransitionDuration(0.5);
     setPlaying(false);
@@ -103,6 +149,17 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         setTransitionDuration(saved.settings.transition_duration);
         setBrandTemplate(saved.settings.brand_template);
         setEditState(saved);
+        setSavedDraftFingerprint(editDraftFingerprint({
+          trimStart: saved.settings.trim_start,
+          trimEnd: saved.settings.trim_end,
+          captions: saved.settings.captions || [],
+          aspectRatio: saved.settings.aspect_ratio,
+          captionStyle: saved.settings.caption_style,
+          captionPosition: saved.settings.caption_position,
+          transition: saved.settings.transition,
+          transitionDuration: saved.settings.transition_duration,
+          brandTemplate: saved.settings.brand_template,
+        }));
       })
       .catch((cause) => {
         if (active) setError(cause instanceof Error ? cause.message : "Could not load saved editor versions.");
@@ -198,42 +255,47 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setSelectedCaption((index) => Math.max(0, Math.min(index, captions.length - 2)));
   };
 
-  const renderEditedClip = async () => {
-    if (!clip) return;
+  const saveEditedClip = async () => {
+    if (!clip || saving) return;
     setSaving(true);
     setError(null);
-    setEditState(null);
     try {
-      const settings = toClipEditPayload({
-        trimStart,
-        trimEnd,
-        captions,
-        aspectRatio,
-        captionStyle,
-        captionPosition,
-        transition,
-        transitionDuration,
-        brandTemplate,
-      }, duration || clip.duration);
-      const savedResponse = await fetch(
+      const settings = toClipEditPayload(currentDraft, duration || clip.duration);
+      const response = await fetch(
         `/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clip.name)}/edits`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) },
       );
-      const saved = await savedResponse.json();
-      if (!savedResponse.ok) throw new Error(saved.error || "Could not save this edit.");
-      setEditState({ edit_id: saved.edit_id, state: "SAVED", persistenceWarning: saved.persistenceWarning || null });
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved.error || "Could not save this edit.");
+      setEditState({
+        edit_id: saved.edit_id,
+        state: "SAVED",
+        persistenceWarning: saved.persistenceWarning || null,
+      });
+      setSavedDraftFingerprint(currentDraftFingerprint);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save this edit.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
-      const renderResponse = await fetch(
-        `/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(saved.edit_id)}`,
+  const renderEditedClip = async () => {
+    if (!clip || !editState || isDirty || !["SAVED", "FAILED"].includes(editState.state) || rendering) return;
+    setRendering(true);
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(editState.edit_id)}`,
         { method: "POST" },
       );
-      const render = await renderResponse.json();
-      if (!renderResponse.ok) throw new Error(render.error || "Could not start the edited export.");
-      setEditState(render as EditState);
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not start the edited export.");
+      setEditState(payload as EditState);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Edited export failed.");
     } finally {
-      setSaving(false);
+      setRendering(false);
     }
   };
 
@@ -257,15 +319,20 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         </div>
         <div className="flex flex-wrap gap-2">
           <a href={`${clipUrl}?download=1`} className="inline-flex items-center gap-2 rounded-md border border-neutral-700 px-3 py-2 text-sm text-neutral-200 hover:border-neutral-500"><Download className="h-4 w-4" />Original clip</a>
-          <Button onClick={renderEditedClip} disabled={saving || trimEnd - trimStart < 0.25} className="bg-emerald-500 text-neutral-950 hover:bg-emerald-400">
-            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-            Save & render edit
+          <Button onClick={saveEditedClip} disabled={saving || !isDirty || trimEnd - trimStart < 0.25} variant="outline">
+            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            Save changes
+          </Button>
+          <Button onClick={renderEditedClip} disabled={saving || rendering || isDirty || !editState || !["SAVED", "FAILED"].includes(editState.state)} className="bg-emerald-500 text-neutral-950 hover:bg-emerald-400">
+            {rendering ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+            {editState?.state === "FAILED" ? "Retry render" : "Render MP4"}
           </Button>
         </div>
       </div>
 
       {error && <div className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm text-red-300">{error}</div>}
       {renderPollingError && <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">{renderPollingError}</div>}
+      {isDirty && <p role="status" className="text-xs text-amber-300">Unsaved changes — save before rendering or leaving this editor.</p>}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="space-y-4">
