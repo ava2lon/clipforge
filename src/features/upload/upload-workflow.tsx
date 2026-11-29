@@ -33,6 +33,7 @@ const POLL_MAX_INTERVAL_MS = 30_000;
 const POLL_REQUEST_TIMEOUT_MS = 20_000;
 const POLL_MAX_DURATION_MS = 105 * 60 * 1_000;
 const LAST_JOB_SESSION_KEY = "clipforge:last-job-id";
+const LAST_JOB_REQUEST_KEY = "clipforge:last-job-request";
 const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 async function submitJobSafely(clientJobId: string, requestBody: Record<string, unknown>) {
@@ -101,11 +102,44 @@ export function UploadWorkflow() {
 
   useEffect(() => {
     const savedJobId = window.sessionStorage.getItem(LAST_JOB_SESSION_KEY);
+    const savedRequest = window.sessionStorage.getItem(LAST_JOB_REQUEST_KEY);
     if (savedJobId && UUID_V4_PATTERN.test(savedJobId)) {
       setJobId(savedJobId);
       setJob({ status: "processing", progress: 5, stage: "Resuming job status tracking" });
+
+      // If the original POST response and the subsequent status lookup were both
+      // lost, replay the exact same request ID and payload. The API's UUID
+      // idempotency check makes this safe; project ownership is revalidated.
+      if (savedRequest) {
+        void (async () => {
+          try {
+            const statusResponse = await fetch(`/api/studio/jobs/${encodeURIComponent(savedJobId)}`, {
+              cache: "no-store",
+            });
+            if (statusResponse.status !== 404) return;
+            const requestBody = JSON.parse(savedRequest) as Record<string, unknown>;
+            const replay = await fetch("/api/studio/jobs", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...requestBody, clientJobId: savedJobId }),
+            });
+            if (replay.ok) {
+              setPollWarning(null);
+              setPollingPaused(false);
+              setJob({ status: "processing", progress: 5, stage: "Submission recovered; resuming job tracking" });
+            } else if (replay.status < 500 && ![408, 425, 429].includes(replay.status)) {
+              const payload = await replay.json().catch(() => ({}));
+              setPollWarning(typeof payload.error === "string" ? payload.error : "Saved submission could not be recovered. Check project access before retrying.");
+              setPollingPaused(true);
+            }
+          } catch {
+            // Keep both recovery records. The status poll and a later reload can retry.
+          }
+        })();
+      }
     } else if (savedJobId) {
       window.sessionStorage.removeItem(LAST_JOB_SESSION_KEY);
+      window.sessionStorage.removeItem(LAST_JOB_REQUEST_KEY);
     }
   }, []);
 
@@ -179,6 +213,7 @@ export function UploadWorkflow() {
 
         if (nextStatus === "completed" || nextStatus === "failed") {
           window.sessionStorage.removeItem(LAST_JOB_SESSION_KEY);
+          window.sessionStorage.removeItem(LAST_JOB_REQUEST_KEY);
           setPollingPaused(false);
           return;
         }
@@ -276,13 +311,16 @@ export function UploadWorkflow() {
       try {
         const uploadedBrollAssets = await uploadBrollAssets();
         const clientJobId = crypto.randomUUID();
+        const requestBody = { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets };
         window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
+        window.sessionStorage.setItem(LAST_JOB_REQUEST_KEY, JSON.stringify(requestBody));
         setJobId(clientJobId);
-        const payload = await submitJobSafely(clientJobId, { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets });
+        const payload = await submitJobSafely(clientJobId, requestBody);
         setJobId(payload.jobId);
         setJob({ status: "processing", progress: 5, stage: payload.trackingPending ? "Submission received; recovering job tracking" : "Queued in Ava2lon Studio" });
       } catch (submitError) {
         window.sessionStorage.removeItem(LAST_JOB_SESSION_KEY);
+        window.sessionStorage.removeItem(LAST_JOB_REQUEST_KEY);
         setJobId(null);
         const message = submitError instanceof Error ? submitError.message : "URL ingestion failed.";
         setError(message);
@@ -354,9 +392,11 @@ export function UploadWorkflow() {
       setJob({ status: "queued", progress: 0, stage: "Submitting to Ava2lon Studio" });
       const uploadedBrollAssets = await uploadBrollAssets();
       const clientJobId = crypto.randomUUID();
+      const requestBody = { projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets };
       window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
+      window.sessionStorage.setItem(LAST_JOB_REQUEST_KEY, JSON.stringify(requestBody));
       setJobId(clientJobId);
-      const submitPayload = await submitJobSafely(clientJobId, { projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets });
+      const submitPayload = await submitJobSafely(clientJobId, requestBody);
 
       setJobId(submitPayload.jobId);
       setJob({ status: "processing", progress: 5, stage: submitPayload.trackingPending ? "Submission received; recovering job tracking" : "Queued in Ava2lon Studio" });
