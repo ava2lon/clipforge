@@ -234,6 +234,20 @@ test("authenticated upload → clipping → editor render → durable download",
   // rendered output are separate actions, and a saved draft must not appear dirty.
   await page.goto(`/dashboard/studio/${jobId}/editor`);
   await expect(page.getByRole("heading", { name: "Studio editor" })).toBeVisible({ timeout: 60_000 });
+
+  // Verify the side panels collapse into usable drawers on mobile widths.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const transcriptPanelButton = page.getByRole("button", { name: "Transcript & context" });
+  await expect(transcriptPanelButton).toBeVisible();
+  await transcriptPanelButton.click();
+  await expect(page.getByRole("heading", { name: "Editable word-level transcript" })).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  const settingsPanelButton = page.getByRole("button", { name: "Edit properties" });
+  await settingsPanelButton.click();
+  await expect(page.getByRole("heading", { name: "Output settings" })).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   const saveButton = page.getByRole("button", { name: "Save changes", exact: true });
   await expect(saveButton).toBeDisabled({ timeout: 60_000 });
   const renderButton = page.getByRole("button", { name: "Render MP4", exact: true });
