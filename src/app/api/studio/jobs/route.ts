@@ -186,7 +186,7 @@ export async function POST(request: NextRequest) {
         .select("id, project_id, status, progress, stage")
         .eq("id", clientJobId)
         .maybeSingle();
-      if (!replayLookupError && replayedJob?.project_id === project.id) {
+      if (!replayLookupError && replayedJob && replayedJob.project_id === project.id) {
         return NextResponse.json({
           success: true,
           jobId: replayedJob.id,
