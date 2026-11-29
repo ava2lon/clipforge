@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { JobProcessingStatus } from "@/features/upload/job-processing-status";
+import { SourceUploadStatus } from "@/features/upload/source-upload-status";
 import { useProjects } from "@/features/projects/use-projects";
 
 type JobState = "idle" | "uploading" | "queued" | "processing" | "completed" | "failed";
@@ -38,7 +39,6 @@ export function UploadWorkflow() {
     projects,
     loading: loadingProjects,
     error: projectLoadError,
-    setError: setProjectLoadError,
     selectedProjectId: projectId,
     setSelectedProjectId: setProjectId,
   } = useProjects();
@@ -76,7 +76,7 @@ export function UploadWorkflow() {
   }, [searchParams, projects, setProjectId]);
 
   useEffect(() => {
-    if (!jobId || job.status === "completed" || job.status === "failed") return;
+    if (!jobId) return;
 
     let cancelled = false;
     let timer: ReturnType<typeof window.setTimeout> | undefined;
@@ -541,19 +541,20 @@ export function UploadWorkflow() {
             {busy ? "Submitting video..." : sourceMode === "upload" ? "Upload and generate clips" : "Import URL and generate clips"}
           </Button>
 
-          {(job.status !== "idle" || uploadProgress > 0) && (
+          {job.status === "uploading" ? (
+            <SourceUploadStatus stage={job.stage} progress={uploadProgress} />
+          ) : job.status !== "idle" ? (
             <JobProcessingStatus
-              status={job.status === "idle" ? "queued" : job.status}
+              status={job.status}
               progress={job.progress}
               stage={job.stage}
-              uploadProgress={uploadProgress}
               jobId={jobId}
               downloadUrl={downloadUrl}
               pollWarning={pollWarning}
               pollingPaused={pollingPaused}
               onCheckStatus={checkStatusAgain}
             />
-          )}
+          ) : null}
 
           {error && (
             <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
