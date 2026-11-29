@@ -1,213 +1,363 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createBrowserClient } from "@supabase/ssr";
-import { Download, Edit3, Sparkles, Loader2, VideoOff, AlertCircle } from "lucide-react";
+import { AlertCircle, Download, Edit3, Loader2, Search, VideoOff } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
-type Clip = {
-  id: string;
-  project_id: string;
-  title: string | null;
-  start_time: number;
-  end_time: number;
-  viral_score: number;
-  hook_score: number;
-  emotion_score: number;
-  retention_score: number;
-  video_url: string;
+type ManifestClip = {
+  name: string;
+  start: number;
+  end: number;
+  duration: number;
+  score: number;
+  virality_score: number;
+  transcript: string;
+  score_factors?: Record<string, number>;
+  score_reasons?: string[];
 };
 
+type ClipCardData = ManifestClip & {
+  id: string;
+  jobId: string;
+  projectId: string;
+  projectTitle: string;
+  createdAt: string;
+};
+
+type CompletedJob = {
+  id: string;
+  project_id: string;
+  created_at: string;
+  projects: { title: string } | { title: string }[] | null;
+};
+
+type SortMode = "score" | "newest" | "duration";
+
+const FACTOR_LABELS: Record<string, string> = {
+  speech_density: "Speech density",
+  hook_strength: "Hook strength",
+  context_completeness: "Context",
+  ending_strength: "Ending",
+  scene_alignment: "Scene alignment",
+  audio_activity: "Audio activity",
+  prompt_relevance: "Prompt relevance",
+};
+
+function finiteNumber(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function formatTime(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(safe / 60);
+  const remainder = safe % 60;
+  return `${minutes}:${String(remainder).padStart(2, "0")}`;
+}
+
+function projectTitleOf(job: CompletedJob): string {
+  const relation = Array.isArray(job.projects) ? job.projects[0] : job.projects;
+  return relation?.title || "Untitled project";
+}
+
+function isManifestClip(value: unknown): value is ManifestClip {
+  if (!value || typeof value !== "object") return false;
+  const clip = value as Record<string, unknown>;
+  return typeof clip.name === "string"
+    && /^clip-\d{2}\.mp4$/.test(clip.name)
+    && Number.isFinite(clip.start)
+    && Number.isFinite(clip.end)
+    && Number.isFinite(clip.duration)
+    && Number.isFinite(clip.score)
+    && Number.isFinite(clip.virality_score)
+    && typeof clip.transcript === "string";
+}
+
 export function ClipGrid() {
-  const [clips, setClips] = useState<Clip[]>([]);
+  const [clips, setClips] = useState<ClipCardData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [manifestWarnings, setManifestWarnings] = useState(0);
+  const [search, setSearch] = useState("");
+  const [projectFilter, setProjectFilter] = useState("all");
+  const [sortMode, setSortMode] = useState<SortMode>("score");
 
-  const supabase = createBrowserClient(
+  const supabase = useMemo(() => createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
+  ), []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
     async function fetchClips() {
+      setLoading(true);
+      setError(null);
+      setManifestWarnings(0);
+
       try {
-        setLoading(true);
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("Unauthenticated request worker engine state.");
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError || !user) throw new Error("Your session has expired. Sign in again.");
 
-        // Pull clips through an inner join check tracking owner identifiers
-        const { data, error: queryError } = await supabase
-          .from("clips")
-          .select("id, project_id, title, start_time, end_time, viral_score, hook_score, emotion_score, retention_score, video_url, projects!inner(user_id)")
+        const { data, error: jobsError } = await supabase
+          .from("jobs")
+          .select("id, project_id, created_at, projects!inner(title, user_id)")
           .eq("projects.user_id", user.id)
-          .order("viral_score", { ascending: false });
+          .eq("status", "completed")
+          .order("created_at", { ascending: false })
+          .limit(30);
 
-        if (queryError) throw queryError;
-        setClips(data as unknown as Clip[]);
-      } catch (err: any) {
-        console.error("Clips query compilation fault:", err);
-        setError(err.message || "Failed resolving clip grid metadata.");
+        if (jobsError) throw jobsError;
+        const jobs = (data || []) as unknown as CompletedJob[];
+        const collected: ClipCardData[] = [];
+        let warnings = 0;
+
+        // Limit upstream manifest fan-out to three concurrent requests.
+        for (let offset = 0; offset < jobs.length; offset += 3) {
+          if (controller.signal.aborted) return;
+          const batch = jobs.slice(offset, offset + 3);
+          const results = await Promise.all(batch.map(async (job) => {
+            try {
+              const response = await fetch(
+                `/api/studio/jobs/${encodeURIComponent(job.id)}/manifest`,
+                { cache: "no-store", signal: controller.signal }
+              );
+              if (!response.ok) throw new Error(`Manifest request failed (HTTP ${response.status}).`);
+              const manifest = await response.json() as { clips?: unknown[] };
+              if (!Array.isArray(manifest.clips)) throw new Error("Manifest clip list is invalid.");
+
+              return manifest.clips.filter(isManifestClip).map((clip) => ({
+                ...clip,
+                id: `${job.id}:${clip.name}`,
+                jobId: job.id,
+                projectId: job.project_id,
+                projectTitle: projectTitleOf(job),
+                createdAt: job.created_at,
+                score_factors: clip.score_factors && typeof clip.score_factors === "object"
+                  ? Object.fromEntries(Object.entries(clip.score_factors).filter(([, value]) => typeof value === "number" && Number.isFinite(value)))
+                  : undefined,
+                score_reasons: Array.isArray(clip.score_reasons)
+                  ? clip.score_reasons.filter((reason): reason is string => typeof reason === "string").slice(0, 6)
+                  : undefined,
+              } satisfies ClipCardData));
+            } catch (cause) {
+              if (controller.signal.aborted) return [];
+              warnings += 1;
+              console.warn("Could not load a completed job manifest:", {
+                jobId: job.id,
+                error: cause instanceof Error ? cause.message : String(cause),
+              });
+              return [];
+            }
+          }));
+          collected.push(...results.flat());
+        }
+
+        if (active && !controller.signal.aborted) {
+          setClips(collected);
+          setManifestWarnings(warnings);
+        }
+      } catch (cause) {
+        if (active && !controller.signal.aborted) {
+          setError(cause instanceof Error ? cause.message : "Could not load your generated clips.");
+        }
       } finally {
-        setLoading(false);
+        if (active && !controller.signal.aborted) setLoading(false);
       }
     }
 
-    fetchClips();
+    void fetchClips();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [supabase]);
 
-  // Forces a clean download pipeline frame without relying on cloud redirection loops
-  const handleDownload = async (videoUrl: string, clipId: string) => {
-    try {
-      setDownloadingId(clipId);
-      const response = await fetch(videoUrl);
-      const blob = await response.blob();
-      const blobUrl = window.URL.createObjectURL(blob);
-      
-      const link = document.createElement("a");
-      link.href = blobUrl;
-      link.download = `ai-clip-${clipId}.mp4`;
-      document.body.appendChild(link);
-      link.click();
-      
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(blobUrl);
-    } catch (err) {
-      console.error("Asset export transmission failure:", err);
-    } finally {
-      setDownloadingId(null);
-    }
-  };
+  const projectOptions = useMemo(() => {
+    const unique = new Map<string, string>();
+    for (const clip of clips) unique.set(clip.projectId, clip.projectTitle);
+    return [...unique.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [clips]);
+
+  const visibleClips = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const filtered = clips.filter((clip) => {
+      if (projectFilter !== "all" && clip.projectId !== projectFilter) return false;
+      if (!term) return true;
+      return clip.name.toLowerCase().includes(term)
+        || clip.projectTitle.toLowerCase().includes(term)
+        || clip.transcript.toLowerCase().includes(term)
+        || (clip.score_reasons || []).some((reason) => reason.toLowerCase().includes(term));
+    });
+
+    return filtered.sort((a, b) => {
+      if (sortMode === "newest") return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      if (sortMode === "duration") return b.duration - a.duration;
+      return finiteNumber(b.virality_score, b.score) - finiteNumber(a.virality_score, a.score);
+    });
+  }, [clips, projectFilter, search, sortMode]);
 
   if (loading) {
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-2">
+      <div className="flex min-h-[40vh] flex-col items-center justify-center gap-3 text-neutral-400">
         <Loader2 className="h-8 w-8 animate-spin text-emerald-500" />
-        <p className="text-sm text-neutral-400 font-mono">Aggregating extracted media blocks...</p>
+        <p className="text-sm">Loading completed jobs and clip manifests…</p>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="p-8 max-w-md mx-auto mt-12">
-        <Card className="border-destructive/30 bg-destructive/5">
-          <CardContent className="flex items-center gap-3 pt-6">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0" />
-            <p className="text-sm font-medium text-destructive">{error}</p>
-          </CardContent>
-        </Card>
-      </div>
+      <Card className="mx-auto mt-8 max-w-xl border-destructive/30 bg-destructive/5">
+        <CardContent className="flex items-start gap-3 pt-6">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+          <div>
+            <p className="font-medium text-destructive">{error}</p>
+            <p className="mt-1 text-sm text-muted-foreground">Your projects and generated media have not been changed.</p>
+            <Button className="mt-4" variant="outline" onClick={() => window.location.reload()}>Retry</Button>
+          </div>
+        </CardContent>
+      </Card>
     );
   }
 
   return (
-    <main className="grid gap-6 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-neutral-100">AI Generated Clip Workspace</h1>
-        <p className="mt-1 text-sm text-neutral-400">Ranked elements filtered by kinetic structural parameters and hook weights.</p>
+    <main className="grid w-full gap-6">
+      <div className="flex flex-col gap-3 rounded-xl border border-neutral-800 bg-neutral-950/30 p-4 md:flex-row md:items-center">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
+          <input
+            aria-label="Search clips"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search titles, projects, transcripts, or score reasons"
+            className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-950 pl-9 pr-3 text-sm text-neutral-100 outline-none focus:border-emerald-500"
+          />
+        </div>
+        <select
+          aria-label="Filter by project"
+          value={projectFilter}
+          onChange={(event) => setProjectFilter(event.target.value)}
+          className="h-10 rounded-md border border-neutral-800 bg-neutral-950 px-3 text-sm text-neutral-200"
+        >
+          <option value="all">All projects</option>
+          {projectOptions.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+        </select>
+        <select
+          aria-label="Sort clips"
+          value={sortMode}
+          onChange={(event) => setSortMode(event.target.value as SortMode)}
+          className="h-10 rounded-md border border-neutral-800 bg-neutral-950 px-3 text-sm text-neutral-200"
+        >
+          <option value="score">Highest score</option>
+          <option value="newest">Newest</option>
+          <option value="duration">Longest</option>
+        </select>
       </div>
 
-      {clips.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-neutral-800 p-16 text-center bg-neutral-950/20 max-w-xl mx-auto mt-8 w-full">
-          <VideoOff className="h-10 w-10 mx-auto text-neutral-600 mb-4" />
-          <p className="text-sm font-medium text-neutral-400">No output clips resolved.</p>
-          <p className="text-xs text-neutral-500 mt-1">Upload a video project to initiate automated feature mining blocks.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-neutral-400">
+          {visibleClips.length} clip{visibleClips.length === 1 ? "" : "s"} from {projectOptions.length} project{projectOptions.length === 1 ? "" : "s"}
+        </p>
+        {manifestWarnings > 0 && (
+          <p role="status" className="text-xs text-amber-400">
+            {manifestWarnings} completed job manifest{manifestWarnings === 1 ? "" : "s"} could not be loaded.
+          </p>
+        )}
+      </div>
+
+      {visibleClips.length === 0 && clips.length === 0 && manifestWarnings > 0 ? (
+        <div role="alert" className="mx-auto mt-4 w-full max-w-xl rounded-xl border border-amber-500/30 bg-amber-500/5 p-8 text-center">
+          <AlertCircle className="mx-auto mb-4 h-9 w-9 text-amber-400" />
+          <p className="font-medium text-neutral-100">Some clip data could not be loaded.</p>
+          <p className="mt-2 text-sm text-neutral-400">
+            {manifestWarnings} completed job manifest{manifestWarnings === 1 ? "" : "s"} failed to load. This does not mean those jobs contain no clips.
+          </p>
+          <Button className="mt-5" variant="outline" onClick={() => window.location.reload()}>Retry loading clips</Button>
+        </div>
+      ) : visibleClips.length === 0 ? (
+        <div className="mx-auto mt-4 w-full max-w-xl rounded-xl border border-dashed border-neutral-800 p-12 text-center">
+          <VideoOff className="mx-auto mb-4 h-10 w-10 text-neutral-600" />
+          <p className="font-medium text-neutral-200">{clips.length ? "No clips match these filters." : "No generated clips yet."}</p>
+          <p className="mt-2 text-sm text-neutral-500">
+            {clips.length ? "Clear the search or choose another project." : "Completed processing jobs will appear here when their clip manifests are available."}
+          </p>
+          {!clips.length && <Button asChild className="mt-5"><Link href="/dashboard/upload">Create clips</Link></Button>}
         </div>
       ) : (
-        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          {clips.map((clip) => (
-            <Card key={clip.id} className="bg-neutral-950/40 border-neutral-800 backdrop-blur-sm group overflow-hidden flex flex-col justify-between hover:border-neutral-700 transition-all duration-300 shadow-xl">
-              <CardHeader className="p-4 space-y-3">
-                {/* Embedded Inline Micro Video Preview Container Frame */}
-                <div className="relative aspect-[9/16] w-full rounded-lg overflow-hidden border border-neutral-900 bg-neutral-950">
-                  <video 
-                    src={clip.video_url} 
-                    preload="metadata" 
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-                    muted
+        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {visibleClips.map((clip) => {
+            const score = Math.round(Math.max(0, Math.min(100, finiteNumber(clip.virality_score, clip.score))));
+            const previewUrl = `/api/studio/jobs/${encodeURIComponent(clip.jobId)}/clips/${encodeURIComponent(clip.name)}`;
+            const downloadUrl = `${previewUrl}?download=1`;
+
+            return (
+              <Card key={clip.id} className="overflow-hidden border-neutral-800 bg-neutral-950/40">
+                <div className="relative aspect-[9/16] max-h-[420px] bg-black">
+                  <video
+                    src={previewUrl}
+                    controls
+                    preload="metadata"
                     playsInline
-                    onMouseEnter={(e) => e.currentTarget.play().catch(() => {})}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.pause();
-                      e.currentTarget.currentTime = 0;
-                    }}
+                    className="h-full w-full object-contain"
+                    aria-label={`Preview ${clip.name}`}
                   />
-                  <div className="absolute top-3 right-3 pointer-events-none">
-                    <Badge className="bg-neutral-900/90 text-neutral-300 font-mono text-[10px] uppercase border-neutral-800 backdrop-blur-sm">
-                      {((clip.end_time - clip.start_time) || 0).toFixed(0)}s
-                    </Badge>
-                  </div>
-                  <div className="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-neutral-950 to-transparent pointer-events-none">
-                    <p className="text-xs font-black uppercase text-white truncate drop-shadow-md">
-                      {clip.title || "AI Target Clip"}
-                    </p>
-                  </div>
+                  <Badge className="absolute right-3 top-3 border-neutral-700 bg-neutral-950/90 text-neutral-100">
+                    {clip.duration.toFixed(1)}s
+                  </Badge>
                 </div>
-                <CardTitle className="text-base font-bold tracking-tight text-neutral-200 line-clamp-1 pt-1">
-                  {clip.title || "Untitled Extraction"}
-                </CardTitle>
-              </CardHeader>
-
-              <CardContent className="p-4 pt-0 grid gap-4">
-                {/* Scoring Parameters Breakdown Module Matrix */}
-                <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                  <div className="rounded-lg bg-neutral-900/60 border border-neutral-900 p-2.5 flex justify-between items-center">
-                    <span className="text-neutral-500">Viral</span>
-                    <span className="font-bold text-emerald-400">{clip.viral_score}%</span>
+                <CardHeader className="space-y-2 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <CardTitle className="truncate text-base">{clip.name.replace(".mp4", "").replace("-", " ")}</CardTitle>
+                      <p className="mt-1 truncate text-xs text-neutral-500">{clip.projectTitle}</p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="text-xl font-bold tabular-nums text-emerald-400">{score}</p>
+                      <p className="text-[10px] uppercase tracking-wide text-neutral-500">AI score</p>
+                    </div>
                   </div>
-                  <div className="rounded-lg bg-neutral-900/60 border border-neutral-900 p-2.5 flex justify-between items-center">
-                    <span className="text-neutral-500">Hook</span>
-                    <span className="font-bold text-blue-400">{clip.hook_score}%</span>
+                  <p className="text-xs text-neutral-500">{formatTime(clip.start)}–{formatTime(clip.end)} · {new Date(clip.createdAt).toLocaleDateString()}</p>
+                </CardHeader>
+                <CardContent className="grid gap-3 p-4 pt-0">
+                  {clip.transcript && (
+                    <p className="line-clamp-3 text-sm leading-relaxed text-neutral-300">{clip.transcript}</p>
+                  )}
+                  {clip.score_factors && Object.keys(clip.score_factors).length > 0 && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {Object.entries(clip.score_factors).slice(0, 6).map(([factor, value]) => (
+                        <div key={factor} className="rounded-md border border-neutral-800 bg-neutral-900/60 p-2">
+                          <p className="truncate text-[10px] text-neutral-500">{FACTOR_LABELS[factor] || factor.replaceAll("_", " ")}</p>
+                          <p className="mt-0.5 text-sm font-semibold tabular-nums text-neutral-200">{Math.round(value)}%</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {clip.score_reasons && clip.score_reasons.length > 0 && (
+                    <ul className="list-disc space-y-1 pl-4 text-xs text-neutral-400">
+                      {clip.score_reasons.slice(0, 3).map((reason, index) => <li key={index}>{reason}</li>)}
+                    </ul>
+                  )}
+                  <div className="flex gap-2 border-t border-neutral-800 pt-3">
+                    <Button asChild className="min-w-0 flex-1">
+                      <Link href={`/dashboard/studio/${encodeURIComponent(clip.jobId)}/editor`}>
+                        <Edit3 className="mr-2 h-4 w-4" /> Open job editor
+                      </Link>
+                    </Button>
+                    <Button asChild variant="outline" size="icon" aria-label={`Download ${clip.name}`}>
+                      <a href={downloadUrl} download>
+                        <Download className="h-4 w-4" />
+                      </a>
+                    </Button>
                   </div>
-                  <div className="rounded-lg bg-neutral-900/60 border border-neutral-900 p-2.5 flex justify-between items-center">
-                    <span className="text-neutral-500">Emotion</span>
-                    <span className="font-bold text-purple-400">{clip.emotion_score}%</span>
-                  </div>
-                  <div className="rounded-lg bg-neutral-900/60 border border-neutral-900 p-2.5 flex justify-between items-center">
-                    <span className="text-neutral-500">Retain</span>
-                    <span className="font-bold text-amber-400">{clip.retention_score}%</span>
-                  </div>
-                </div>
-
-                {/* Operations Execution Block Container */}
-                <div className="flex gap-2 pt-2 border-t border-neutral-900">
-                  <Button asChild className="flex-1 bg-neutral-900 border border-neutral-800 hover:bg-emerald-500 hover:text-neutral-950 text-neutral-300 font-semibold text-xs transition-colors">
-                    <Link href={`/dashboard/editor/${clip.id}`}>
-                      <Edit3 className="h-3.5 w-3.5 mr-1.5" /> Edit Workspace
-                    </Link>
-                  </Button>
-                  
-                  <Button 
-                    variant="outline" 
-                    size="icon" 
-                    className="border-neutral-800 hover:bg-neutral-900 hover:text-white shrink-0 h-9 w-9"
-                    onClick={() => handleDownload(clip.video_url, clip.id)}
-                    disabled={downloadingId !== null}
-                    title="Download raw media asset"
-                  >
-                    {downloadingId === clip.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                  </Button>
-
-                  <Button 
-                    variant="outline" 
-                    size="icon" 
-                    className="border-neutral-800 hover:bg-neutral-900 hover:text-white shrink-0 h-9 w-9"
-                    title="Generate descriptive dynamic content captions"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
     </main>
