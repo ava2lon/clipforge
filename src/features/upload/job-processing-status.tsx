@@ -5,13 +5,12 @@ import { AlertTriangle, CheckCircle2, Download, Loader2, RefreshCw } from "lucid
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 
-export type ProcessingJobState = "uploading" | "queued" | "processing" | "completed" | "failed";
+export type ProcessingJobState = "queued" | "processing" | "completed" | "failed";
 
 interface JobProcessingStatusProps {
   status: ProcessingJobState;
   progress: number;
   stage: string;
-  uploadProgress: number;
   jobId: string | null;
   downloadUrl?: string | null;
   pollWarning: string | null;
@@ -23,14 +22,13 @@ export function JobProcessingStatus({
   status,
   progress,
   stage,
-  uploadProgress,
   jobId,
   downloadUrl,
   pollWarning,
   pollingPaused,
   onCheckStatus,
 }: JobProcessingStatusProps) {
-  const displayedProgress = status === "uploading" ? uploadProgress : progress;
+  const displayedProgress = progress;
 
   return (
     <section aria-live="polite" className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/40 p-4">
