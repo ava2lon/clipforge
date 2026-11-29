@@ -270,7 +270,16 @@ export function ClipGrid() {
         )}
       </div>
 
-      {visibleClips.length === 0 ? (
+      {visibleClips.length === 0 && clips.length === 0 && manifestWarnings > 0 ? (
+        <div role="alert" className="mx-auto mt-4 w-full max-w-xl rounded-xl border border-amber-500/30 bg-amber-500/5 p-8 text-center">
+          <AlertCircle className="mx-auto mb-4 h-9 w-9 text-amber-400" />
+          <p className="font-medium text-neutral-100">Some clip data could not be loaded.</p>
+          <p className="mt-2 text-sm text-neutral-400">
+            {manifestWarnings} completed job manifest{manifestWarnings === 1 ? "" : "s"} failed to load. This does not mean those jobs contain no clips.
+          </p>
+          <Button className="mt-5" variant="outline" onClick={() => window.location.reload()}>Retry loading clips</Button>
+        </div>
+      ) : visibleClips.length === 0 ? (
         <div className="mx-auto mt-4 w-full max-w-xl rounded-xl border border-dashed border-neutral-800 p-12 text-center">
           <VideoOff className="mx-auto mb-4 h-10 w-10 text-neutral-600" />
           <p className="font-medium text-neutral-200">{clips.length ? "No clips match these filters." : "No generated clips yet."}</p>
