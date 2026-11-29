@@ -336,7 +336,7 @@ export function ClipGrid() {
                   <div className="flex gap-2 border-t border-neutral-800 pt-3">
                     <Button asChild className="min-w-0 flex-1">
                       <Link href={`/dashboard/studio/${encodeURIComponent(clip.jobId)}/editor`}>
-                        <Edit3 className="mr-2 h-4 w-4" /> Open editor
+                        <Edit3 className="mr-2 h-4 w-4" /> Open job editor
                       </Link>
                     </Button>
                     <Button asChild variant="outline" size="icon" aria-label={`Download ${clip.name}`}>
