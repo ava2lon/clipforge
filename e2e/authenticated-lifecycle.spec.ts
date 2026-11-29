@@ -156,6 +156,9 @@ test("authenticated upload → clipping → editor render → durable download",
   expect(replayedA.idempotentReplay || replayedB.idempotentReplay).toBeTruthy();
 
   expect(await page.evaluate(() => window.sessionStorage.getItem("clipforge:last-job-id"))).toBe(jobId);
+  const persistedRequest = await page.evaluate(() => window.sessionStorage.getItem("clipforge:last-job-request"));
+  expect(persistedRequest, "The original idempotent request must survive a page reload").toBeTruthy();
+  expect(JSON.parse(persistedRequest!).projectId).toBe(projectOptions[0].value);
   await page.reload();
   await expect(page.locator('section[aria-live="polite"]').first()).toBeVisible({ timeout: 30_000 });
 
