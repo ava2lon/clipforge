@@ -138,6 +138,26 @@ test("authenticated upload → clipping → editor render → durable download",
   expect(submitResponse.status(), JSON.stringify(submitted)).toBe(202);
   expect(submitted.jobId).toMatch(/^[a-f0-9-]{36}$/);
   const jobId = submitted.jobId as string;
+  const originalRequest = submitResponse.request().postDataJSON() as Record<string, unknown>;
+  expect(originalRequest.clientJobId).toBe(jobId);
+  expect(String(originalRequest.clientJobId)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+
+  // Replay the exact request twice. Both responses must resolve to the same
+  // owned job instead of reserving quota or creating additional worker jobs.
+  const [replayA, replayB] = await Promise.all([
+    page.request.post("/api/studio/jobs", { data: originalRequest, timeout: 60_000 }),
+    page.request.post("/api/studio/jobs", { data: originalRequest, timeout: 60_000 }),
+  ]);
+  const [replayedA, replayedB] = await Promise.all([replayA.json(), replayB.json()]);
+  expect(replayA.status(), JSON.stringify(replayedA)).toBe(202);
+  expect(replayB.status(), JSON.stringify(replayedB)).toBe(202);
+  expect(replayedA.jobId).toBe(jobId);
+  expect(replayedB.jobId).toBe(jobId);
+  expect(replayedA.idempotentReplay || replayedB.idempotentReplay).toBeTruthy();
+
+  await expect(page.evaluate(() => window.sessionStorage.getItem("clipforge:last-job-id"))).resolves.toBe(jobId);
+  await page.reload();
+  await expect(page.locator('section[aria-live="polite"]').first()).toBeVisible({ timeout: 30_000 });
 
   const job = await pollJson(
     page.request,
