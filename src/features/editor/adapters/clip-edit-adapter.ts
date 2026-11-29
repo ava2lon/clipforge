@@ -35,7 +35,7 @@ export function parseStudioManifest(value: unknown): StudioManifest {
   for (const item of value.clips) {
     if (!isRecord(item)
       || typeof item.name !== "string"
-      || !/^clip-\\d{2}\\.mp4$/.test(item.name)
+      || !/^clip-\d{2}\.mp4$/.test(item.name)
       || !finite(item.start)
       || !finite(item.end)
       || !finite(item.duration)
