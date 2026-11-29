@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 
 import type { EditState, SavedEdit, StudioManifest, StudioManifestCaption, StudioManifestClip } from "./types";
 import { parseStudioManifest, toClipEditPayload } from "./adapters/clip-edit-adapter";
+import { useEditRenderStatus } from "./hooks/use-edit-render-status";
 
 export function StudioEditor({ jobId }: { jobId: string }) {
   const [manifest, setManifest] = useState<StudioManifest | null>(null);
@@ -29,6 +30,8 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [saving, setSaving] = useState(false);
   const [editState, setEditState] = useState<EditState | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const handleRenderStatus = useCallback((next: EditState) => setEditState(next), []);
+  const renderPollingError = useEditRenderStatus({ jobId, editState, onUpdate: handleRenderStatus });
 
   useEffect(() => {
     let active = true;
@@ -106,28 +109,6 @@ export function StudioEditor({ jobId }: { jobId: string }) {
       });
     return () => { active = false; };
   }, [clip?.name, jobId]);
-
-  useEffect(() => {
-    if (!editState || !["QUEUED", "RUNNING"].includes(editState.state)) return;
-    let active = true;
-    const timer = window.setInterval(async () => {
-      try {
-        const response = await fetch(
-          `/api/studio/jobs/${encodeURIComponent(jobId)}/edits/${encodeURIComponent(editState.edit_id)}`,
-          { cache: "no-store" },
-        );
-        const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || "Edit status request failed.");
-        if (active) setEditState(payload as EditState);
-      } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : "Could not check render status.");
-      }
-    }, 2500);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [editState?.edit_id, editState?.state, jobId]);
 
   const seek = useCallback((time: number) => {
     const bounded = Math.max(0, Math.min(duration || clip?.duration || 0, time));
@@ -284,6 +265,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
       </div>
 
       {error && <div className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm text-red-300">{error}</div>}
+      {renderPollingError && <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">{renderPollingError}</div>}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section className="space-y-4">
