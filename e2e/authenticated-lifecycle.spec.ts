@@ -182,6 +182,32 @@ test("authenticated upload → clipping → editor render → durable download",
   const clipDuration = Number(clip.duration);
   expect(clipDuration).toBeGreaterThan(0.25);
 
+  // Exercise the manifest-backed My Clips library using the job created above.
+  // This validates discovery, preview and download through authenticated routes.
+  await page.goto("/dashboard/clips");
+  const clipPreview = page.getByLabel(`Preview ${clip.name}`);
+  await expect(clipPreview).toBeVisible({ timeout: 60_000 });
+
+  const libraryPreview = await page.request.get(
+    `/api/studio/jobs/${jobId}/clips/${encodeURIComponent(clip.name)}`,
+    { timeout: 120_000 },
+  );
+  expect([200, 206], `Library preview failed: HTTP ${libraryPreview.status()}`).toContain(libraryPreview.status());
+  expect(libraryPreview.headers()["content-type"]).toContain("video/mp4");
+
+  const libraryDownload = await page.request.get(
+    `/api/studio/jobs/${jobId}/clips/${encodeURIComponent(clip.name)}?download=1`,
+    { timeout: 120_000 },
+  );
+  expect(libraryDownload.ok(), `Library download failed: HTTP ${libraryDownload.status()}`).toBeTruthy();
+  expect(libraryDownload.headers()["content-disposition"]).toContain("attachment");
+  expect((await libraryDownload.body()).byteLength).toBeGreaterThan(1024);
+
+  const searchBox = page.getByLabel("Search clips");
+  await searchBox.fill(String(clip.transcript || "").slice(0, 16));
+  await expect(clipPreview).toBeVisible();
+  await searchBox.clear();
+
   const saveResponse = await page.request.post(
     `/api/studio/jobs/${jobId}/clips/${clip.name}/edits`,
     {
