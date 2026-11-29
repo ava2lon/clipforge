@@ -388,7 +388,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(15rem,0.9fr)_minmax(0,1.6fr)_20rem]">
         <aside className={`order-2 space-y-4 xl:order-1 ${mobilePanel === "transcript" ? "fixed inset-x-3 top-24 bottom-4 z-50 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-950 p-3 shadow-2xl" : "hidden xl:block"}`}>
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
-            <h2 className="mb-3 text-sm font-semibold text-white">Editable word-level transcript</h2>
+            <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-white">Editable word-level transcript</h2><Button type="button" size="sm" variant="ghost" className="xl:hidden" onClick={() => setMobilePanel(null)}>Close</Button></div>
             {captions.length ? (
               <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
                 {captions.map((caption, index) => (
@@ -530,7 +530,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
 
         <aside className={`order-3 space-y-3 xl:order-3 ${mobilePanel === "settings" ? "fixed inset-x-3 top-24 bottom-4 z-50 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-950 p-3 shadow-2xl" : "hidden xl:block"}`}>
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-3">
-            <h2 className="mb-3 text-sm font-semibold text-white">Output settings</h2>
+            <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-white">Output settings</h2><Button type="button" size="sm" variant="ghost" className="xl:hidden" onClick={() => setMobilePanel(null)}>Close</Button></div>
             <div className="space-y-3">
               <label className="block space-y-1 text-xs text-neutral-400">Aspect ratio
                 <select value={aspectRatio} onChange={(event) => setAspectRatio(event.target.value as typeof aspectRatio)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="9:16">9:16 vertical</option><option value="1:1">1:1 square</option><option value="16:9">16:9 landscape</option></select>
