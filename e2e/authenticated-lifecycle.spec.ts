@@ -155,7 +155,7 @@ test("authenticated upload → clipping → editor render → durable download",
   expect(replayedB.jobId).toBe(jobId);
   expect(replayedA.idempotentReplay || replayedB.idempotentReplay).toBeTruthy();
 
-  await expect(page.evaluate(() => window.sessionStorage.getItem("clipforge:last-job-id"))).resolves.toBe(jobId);
+  expect(await page.evaluate(() => window.sessionStorage.getItem("clipforge:last-job-id"))).toBe(jobId);
   await page.reload();
   await expect(page.locator('section[aria-live="polite"]').first()).toBeVisible({ timeout: 30_000 });
 
