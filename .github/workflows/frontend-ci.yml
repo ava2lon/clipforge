@@ -8,6 +8,7 @@ on:
       - main
       - frontend/restructure-stage-3-ingestion
       - frontend/restructure-stage-4-clip-library
+      - frontend/restructure-stage-5-studio-editor
 
 permissions:
   contents: read
@@ -65,3 +66,6 @@ jobs:
 
       - name: Validate Playwright test discovery
         run: npx playwright test --list
+
+      - name: Run editor adapter contract tests
+        run: npx playwright test e2e/editor-adapter.spec.ts --reporter=line
