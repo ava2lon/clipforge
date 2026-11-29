@@ -46,7 +46,21 @@ test("authenticated upload → clipping → editor render → durable download",
   await page.getByLabel("Email").fill(email!);
   await page.getByLabel("Password").fill(password!);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await page.waitForURL("**/dashboard", { timeout: 30_000 });
+
+  // Server-action authentication either redirects to the dashboard or renders
+  // the Supabase error inline. Wait for either outcome so invalid credentials,
+  // unverified accounts, and auth configuration failures are reported directly.
+  await expect.poll(async () => {
+    const pathname = new URL(page.url()).pathname;
+    if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) return "dashboard";
+    if (await page.getByRole("alert").isVisible().catch(() => false)) return "error";
+    return "pending";
+  }, { timeout: 45_000, message: "Login did not redirect or return a visible authentication error." }).not.toBe("pending");
+
+  if (!new URL(page.url()).pathname.startsWith("/dashboard")) {
+    const authError = await page.getByRole("alert").innerText().catch(() => "No authentication error was rendered.");
+    throw new Error(`Authentication failed before upload: ${authError}`);
+  }
 
   await page.goto("/dashboard/upload");
   const projectSelect = page.locator("#clipforge-project-id");
