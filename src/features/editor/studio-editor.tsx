@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Plus, Scissors, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,19 @@ function editDraftFingerprint(draft: ClipEditDraft): string {
   });
 }
 
+function updateDraftField<K extends keyof ClipEditDraft>(
+  setDraft: Dispatch<SetStateAction<ClipEditDraft>>,
+  key: K,
+  action: SetStateAction<ClipEditDraft[K]>,
+) {
+  setDraft((current) => ({
+    ...current,
+    [key]: typeof action === "function"
+      ? (action as (previous: ClipEditDraft[K]) => ClipEditDraft[K])(current[key])
+      : action,
+  }));
+}
+
 export function StudioEditor({ jobId }: { jobId: string }) {
   const [manifest, setManifest] = useState<StudioManifest | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -25,16 +39,28 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [trimStart, setTrimStart] = useState(0);
-  const [trimEnd, setTrimEnd] = useState(0);
+  const [draft, setDraft] = useState<ClipEditDraft>({
+    trimStart: 0,
+    trimEnd: 0,
+    captions: [],
+    aspectRatio: "9:16",
+    captionStyle: "karaoke",
+    captionPosition: "bottom",
+    transition: "fade",
+    transitionDuration: 0.5,
+    brandTemplate: "classic",
+  });
+  const { trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition, transition, transitionDuration, brandTemplate } = draft;
+  const setTrimStart = (value: SetStateAction<number>) => updateDraftField(setDraft, "trimStart", value);
+  const setTrimEnd = (value: SetStateAction<number>) => updateDraftField(setDraft, "trimEnd", value);
+  const setCaptions = (value: SetStateAction<StudioManifestCaption[]>) => updateDraftField(setDraft, "captions", value);
+  const setCaptionStyle = (value: SetStateAction<ClipEditDraft["captionStyle"]>) => updateDraftField(setDraft, "captionStyle", value);
+  const setCaptionPosition = (value: SetStateAction<ClipEditDraft["captionPosition"]>) => updateDraftField(setDraft, "captionPosition", value);
+  const setAspectRatio = (value: SetStateAction<ClipEditDraft["aspectRatio"]>) => updateDraftField(setDraft, "aspectRatio", value);
+  const setTransition = (value: SetStateAction<ClipEditDraft["transition"]>) => updateDraftField(setDraft, "transition", value);
+  const setTransitionDuration = (value: SetStateAction<number>) => updateDraftField(setDraft, "transitionDuration", value);
+  const setBrandTemplate = (value: SetStateAction<ClipEditDraft["brandTemplate"]>) => updateDraftField(setDraft, "brandTemplate", value);
   const [playing, setPlaying] = useState(false);
-  const [captions, setCaptions] = useState<StudioManifestCaption[]>([]);
-  const [captionStyle, setCaptionStyle] = useState<"karaoke" | "bold" | "minimal">("karaoke");
-  const [captionPosition, setCaptionPosition] = useState<"top" | "center" | "bottom">("bottom");
-  const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9">("9:16");
-  const [transition, setTransition] = useState<"none" | "fade">("fade");
-  const [transitionDuration, setTransitionDuration] = useState(0.5);
-  const [brandTemplate, setBrandTemplate] = useState<"classic" | "creator" | "clean" | "neon">("classic");
   const [selectedCaption, setSelectedCaption] = useState(0);
   const [mobilePanel, setMobilePanel] = useState<"transcript" | "settings" | null>(null);
   const [saving, setSaving] = useState(false);
