@@ -272,12 +272,12 @@ export function UploadWorkflow() {
       }
 
       setBusy(true);
-      const clientJobId = crypto.randomUUID();
-      window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
-      setJobId(clientJobId);
       setJob({ status: "queued", progress: 0, stage: "Validating source URL" });
       try {
         const uploadedBrollAssets = await uploadBrollAssets();
+        const clientJobId = crypto.randomUUID();
+        window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
+        setJobId(clientJobId);
         const payload = await submitJobSafely(clientJobId, { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets });
         setJobId(payload.jobId);
         setJob({ status: "processing", progress: 5, stage: payload.trackingPending ? "Submission received; recovering job tracking" : "Queued in Ava2lon Studio" });
