@@ -256,6 +256,7 @@ test("authenticated upload → clipping → editor render → durable download",
   );
   expect(edit.state, JSON.stringify(edit)).toBe("COMPLETED");
   expect(edit.artifactPersisted, "Edited MP4 must be persisted in private Supabase Storage").toBe(true);
+  await expect(page.getByRole("link", { name: "Download edited MP4" })).toBeVisible({ timeout: 30_000 });
 
   const download = await page.request.get(`/api/studio/jobs/${jobId}/edits/${editId}/download`, {
     timeout: 120_000,
