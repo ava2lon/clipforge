@@ -36,6 +36,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [transitionDuration, setTransitionDuration] = useState(0.5);
   const [brandTemplate, setBrandTemplate] = useState<"classic" | "creator" | "clean" | "neon">("classic");
   const [selectedCaption, setSelectedCaption] = useState(0);
+  const [mobilePanel, setMobilePanel] = useState<"transcript" | "settings" | null>(null);
   const [saving, setSaving] = useState(false);
   const [rendering, setRendering] = useState(false);
   const [renderSubmissionUncertain, setRenderSubmissionUncertain] = useState(false);
@@ -375,8 +376,17 @@ export function StudioEditor({ jobId }: { jobId: string }) {
       {renderSubmissionUncertain && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-200"><span>Render outcome is unconfirmed. Check status before retrying.</span><Button size="sm" variant="outline" onClick={recheckRenderStatus} disabled={rendering}>Recheck status</Button></div>}
       {isDirty && <p role="status" className="text-xs text-amber-300">Unsaved changes — save before rendering or leaving this editor.</p>}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(15rem,0.9fr)_minmax(0,1.6fr)_20rem]">
-        <aside className="order-2 space-y-4 xl:order-1">
+      <div className="mb-3 flex gap-2 xl:hidden">
+        <Button size="sm" variant={mobilePanel === "transcript" ? "default" : "outline"} onClick={() => setMobilePanel(mobilePanel === "transcript" ? null : "transcript")} aria-expanded={mobilePanel === "transcript"}>
+          Transcript & context
+        </Button>
+        <Button size="sm" variant={mobilePanel === "settings" ? "default" : "outline"} onClick={() => setMobilePanel(mobilePanel === "settings" ? null : "settings")} aria-expanded={mobilePanel === "settings"}>
+          Edit properties
+        </Button>
+      </div>
+      {mobilePanel && <button type="button" aria-label="Close editor panel" className="fixed inset-0 z-40 bg-black/70 xl:hidden" onClick={() => setMobilePanel(null)} />}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(15rem,0.9fr)_minmax(0,1.6fr)_20rem]">
+        <aside className={`order-2 space-y-4 xl:order-1 ${mobilePanel === "transcript" ? "fixed inset-x-3 top-24 bottom-4 z-50 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-950 p-3 shadow-2xl" : "hidden xl:block"}`}>
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
             <h2 className="mb-3 text-sm font-semibold text-white">Editable word-level transcript</h2>
             {captions.length ? (
@@ -518,7 +528,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
           {editState?.state === "FAILED" && <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-300">Render failed: {editState.failure_reason || "Unknown rendering error"}</div>}
         </section>
 
-        <aside className="order-3 space-y-3">
+        <aside className={`order-3 space-y-3 xl:order-3 ${mobilePanel === "settings" ? "fixed inset-x-3 top-24 bottom-4 z-50 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-950 p-3 shadow-2xl" : "hidden xl:block"}`}>
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-3">
             <h2 className="mb-3 text-sm font-semibold text-white">Output settings</h2>
             <div className="space-y-3">
