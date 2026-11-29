@@ -82,6 +82,7 @@ export function UploadWorkflow() {
     let timer: ReturnType<typeof window.setTimeout> | undefined;
     let activeController: AbortController | undefined;
     let consecutiveFailures = 0;
+    let serverRetryAfterMs = 0;
     const startedAt = Date.now();
 
     const scheduleNext = (delay: number) => {
@@ -105,7 +106,17 @@ export function UploadWorkflow() {
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(typeof payload.error === "string" ? payload.error : `Status check failed with HTTP ${response.status}.`);
+          const message = typeof payload.error === "string" ? payload.error : `Status check failed with HTTP ${response.status}.`;
+          if (response.status < 500 && ![408, 425, 429].includes(response.status)) {
+            setPollWarning(message);
+            setPollingPaused(true);
+            return;
+          }
+          const retryAfterSeconds = Number(response.headers.get("Retry-After"));
+          serverRetryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+            ? Math.min(retryAfterSeconds * 1_000, POLL_MAX_INTERVAL_MS)
+            : 0;
+          throw new Error(message);
         }
 
         const nextStatus = payload.status as JobState;
@@ -114,6 +125,7 @@ export function UploadWorkflow() {
         }
 
         consecutiveFailures = 0;
+        serverRetryAfterMs = 0;
         if (cancelled) return;
         setPollWarning(null);
         setJob({
@@ -137,7 +149,7 @@ export function UploadWorkflow() {
           : "Status check failed; automatic retry is scheduled.";
         setPollWarning(message);
         const backoff = Math.min(POLL_INTERVAL_MS * (2 ** Math.min(consecutiveFailures - 1, 3)), POLL_MAX_INTERVAL_MS);
-        scheduleNext(backoff);
+        scheduleNext(Math.max(backoff, serverRetryAfterMs));
       } finally {
         window.clearTimeout(requestTimeout);
       }
