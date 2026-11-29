@@ -5,46 +5,8 @@ import Link from "next/link";
 import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Plus, Scissors, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-type StudioManifestCaption = { start: number; end: number; text: string };
-type StudioManifestClip = {
-  name: string;
-  start: number;
-  end: number;
-  duration: number;
-  score: number;
-  virality_score: number;
-  transcript: string;
-  captions: StudioManifestCaption[];
-  score_factors?: Record<string, number>;
-  score_reasons?: string[];
-};
-type StudioManifest = {
-  job_id: string;
-  source_duration_seconds: number;
-  clips: StudioManifestClip[];
-  analysis?: Record<string, unknown>;
-};
-type EditState = {
-  edit_id: string;
-  state: "SAVED" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
-  failure_reason?: string | null;
-  artifactPersisted?: boolean;
-  persistenceWarning?: string | null;
-};
-type SavedEdit = EditState & {
-  clip_name: string;
-  settings: {
-    trim_start: number;
-    trim_end: number;
-    captions: StudioManifestCaption[];
-    aspect_ratio: "9:16" | "1:1" | "16:9";
-    caption_style: "karaoke" | "bold" | "minimal";
-    caption_position: "top" | "center" | "bottom";
-    transition: "none" | "fade";
-    transition_duration: number;
-    brand_template: "classic" | "creator" | "clean" | "neon";
-  };
-};
+import type { EditState, SavedEdit, StudioManifest, StudioManifestCaption, StudioManifestClip } from "./types";
+import { parseStudioManifest, toClipEditPayload } from "./adapters/clip-edit-adapter";
 
 export function StudioEditor({ jobId }: { jobId: string }) {
   const [manifest, setManifest] = useState<StudioManifest | null>(null);
@@ -74,7 +36,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
       .then(async (response) => {
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "Could not load the clip manifest.");
-        return payload as StudioManifest;
+        return parseStudioManifest(payload);
       })
       .then((payload) => {
         if (!active) return;
@@ -261,17 +223,17 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setError(null);
     setEditState(null);
     try {
-      const settings = {
-        trim_start: trimStart,
-        trim_end: trimEnd,
-        captions: captions.filter((caption) => caption.text.trim().length > 0),
-        aspect_ratio: aspectRatio,
-        caption_style: captionStyle,
-        caption_position: captionPosition,
+      const settings = toClipEditPayload({
+        trimStart,
+        trimEnd,
+        captions,
+        aspectRatio,
+        captionStyle,
+        captionPosition,
         transition,
-        transition_duration: transitionDuration,
-        brand_template: brandTemplate,
-      };
+        transitionDuration,
+        brandTemplate,
+      }, duration || clip.duration);
       const savedResponse = await fetch(
         `/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clip.name)}/edits`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) },
