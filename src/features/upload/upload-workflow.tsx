@@ -5,12 +5,12 @@ import { useSearchParams } from "next/navigation";
 
 import { useEffect, useMemo, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
-import { AlertTriangle, CheckCircle2, Download, Loader2, UploadCloud, Video } from "lucide-react";
+import { Loader2, UploadCloud, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
+import { JobProcessingStatus } from "@/features/upload/job-processing-status";
 import { useProjects } from "@/features/projects/use-projects";
 
 type JobState = "idle" | "uploading" | "queued" | "processing" | "completed" | "failed";
@@ -27,6 +27,10 @@ const MAX_FILE_SIZE = 50_000_000;
 const MAX_BROLL_FILES = 3;
 const MAX_BROLL_TOTAL_SIZE = 100_000_000;
 const ALLOWED_TYPES = new Set(["video/mp4", "video/quicktime", "video/x-matroska", "video/webm"]);
+const POLL_INTERVAL_MS = 5_000;
+const POLL_MAX_INTERVAL_MS = 30_000;
+const POLL_REQUEST_TIMEOUT_MS = 20_000;
+const POLL_MAX_DURATION_MS = 105 * 60 * 1_000;
 
 export function UploadWorkflow() {
   const searchParams = useSearchParams();
@@ -54,6 +58,9 @@ export function UploadWorkflow() {
   const [job, setJob] = useState<JobStatus>({ status: "idle", progress: 0, stage: "Ready for video" });
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pollWarning, setPollWarning] = useState<string | null>(null);
+  const [pollingPaused, setPollingPaused] = useState(false);
+  const [pollGeneration, setPollGeneration] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const supabase = useMemo(() => createBrowserClient(
@@ -72,31 +79,84 @@ export function UploadWorkflow() {
     if (!jobId || job.status === "completed" || job.status === "failed") return;
 
     let cancelled = false;
+    let timer: ReturnType<typeof window.setTimeout> | undefined;
+    let activeController: AbortController | undefined;
+    let consecutiveFailures = 0;
+    const startedAt = Date.now();
+
+    const scheduleNext = (delay: number) => {
+      if (!cancelled) timer = window.setTimeout(() => void poll(), delay);
+    };
+
     const poll = async () => {
+      if (cancelled) return;
+      if (Date.now() - startedAt >= POLL_MAX_DURATION_MS) {
+        setPollingPaused(true);
+        setPollWarning("Automatic status checks reached the 105-minute limit. The job was not cancelled.");
+        return;
+      }
+
+      activeController = new AbortController();
+      const requestTimeout = window.setTimeout(() => activeController?.abort(), POLL_REQUEST_TIMEOUT_MS);
       try {
-        const response = await fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}`, { cache: "no-store" });
-        const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || "Could not refresh job status.");
-        if (!cancelled) {
-          setJob({
-            status: payload.status,
-            progress: Number(payload.progress || 0),
-            stage: payload.stage || "Processing in Ava2lon Studio",
-            downloadUrl: payload.downloadUrl || null,
-          });
+        const response = await fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}`, {
+          cache: "no-store",
+          signal: activeController.signal,
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(typeof payload.error === "string" ? payload.error : `Status check failed with HTTP ${response.status}.`);
         }
+
+        const nextStatus = payload.status as JobState;
+        if (!["queued", "processing", "completed", "failed"].includes(nextStatus)) {
+          throw new Error("The status endpoint returned an unrecognized job state.");
+        }
+
+        consecutiveFailures = 0;
+        if (cancelled) return;
+        setPollWarning(null);
+        setJob({
+          status: nextStatus,
+          progress: Number.isFinite(Number(payload.progress)) ? Number(payload.progress) : 0,
+          stage: typeof payload.stage === "string" ? payload.stage : "Processing in Ava2lon Studio",
+          downloadUrl: typeof payload.downloadUrl === "string" ? payload.downloadUrl : null,
+          error: typeof payload.failureReason === "string" ? payload.failureReason : undefined,
+        });
+
+        if (nextStatus === "completed" || nextStatus === "failed") {
+          setPollingPaused(false);
+          return;
+        }
+        scheduleNext(POLL_INTERVAL_MS);
       } catch (pollError) {
-        if (!cancelled) setError(pollError instanceof Error ? pollError.message : "Status polling failed.");
+        if (cancelled) return;
+        consecutiveFailures += 1;
+        const message = pollError instanceof Error
+          ? pollError.name === "AbortError" ? "Status check timed out; automatic retry is scheduled." : pollError.message
+          : "Status check failed; automatic retry is scheduled.";
+        setPollWarning(message);
+        const backoff = Math.min(POLL_INTERVAL_MS * (2 ** Math.min(consecutiveFailures - 1, 3)), POLL_MAX_INTERVAL_MS);
+        scheduleNext(backoff);
+      } finally {
+        window.clearTimeout(requestTimeout);
       }
     };
 
+    setPollingPaused(false);
     void poll();
-    const timer = window.setInterval(() => void poll(), 5000);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
+      activeController?.abort();
     };
-  }, [jobId, job.status]);
+  }, [jobId, pollGeneration]);
+
+  const checkStatusAgain = () => {
+    setPollingPaused(false);
+    setPollWarning(null);
+    setPollGeneration((current) => current + 1);
+  };
 
 
   const uploadBrollAssets = async (): Promise<Array<{ storagePath: string; keywords: string[] }>> => {
@@ -482,27 +542,17 @@ export function UploadWorkflow() {
           </Button>
 
           {(job.status !== "idle" || uploadProgress > 0) && (
-            <div className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900/40 p-4">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-medium">{job.stage}</span>
-                {job.status === "completed" ? <CheckCircle2 className="h-5 w-5 text-emerald-400" />
-                  : job.status === "failed" ? <AlertTriangle className="h-5 w-5 text-red-400" />
-                  : <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />}
-              </div>
-              <Progress value={job.status === "uploading" ? uploadProgress : job.progress} />
-              <p className="text-xs capitalize text-neutral-500">{job.status} · {job.status === "uploading" ? uploadProgress : job.progress}%</p>
-              {downloadUrl && (
-                <a href={downloadUrl} className="inline-flex items-center rounded-md bg-emerald-500 px-4 py-2 text-sm font-semibold text-black hover:bg-emerald-400">
-                  <Download className="mr-2 h-4 w-4" />
-                  Download generated clips
-                </a>
-              )}
-              {job.status === "completed" && jobId && (
-                <Link href={`/dashboard/studio/${jobId}/editor`} className="ml-2 inline-flex items-center rounded-md border border-neutral-700 px-4 py-2 text-sm font-semibold text-neutral-100 hover:border-emerald-500 hover:text-emerald-300">
-                  Open Studio editor
-                </Link>
-              )}
-            </div>
+            <JobProcessingStatus
+              status={job.status === "idle" ? "queued" : job.status}
+              progress={job.progress}
+              stage={job.stage}
+              uploadProgress={uploadProgress}
+              jobId={jobId}
+              downloadUrl={downloadUrl}
+              pollWarning={pollWarning}
+              pollingPaused={pollingPaused}
+              onCheckStatus={checkStatusAgain}
+            />
           )}
 
           {error && (
