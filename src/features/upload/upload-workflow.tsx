@@ -137,8 +137,8 @@ export function UploadWorkflow() {
 
   const startClipping = async () => {
     setError(null);
-    if (!projectId.trim()) {
-      setError("Enter the project ID that should own this video.");
+    if (!projectId.trim() || !projects.some((project) => project.id === projectId)) {
+      setError("Select a valid destination project.");
       return;
     }
     if (sourceMode === "url") {
@@ -148,8 +148,8 @@ export function UploadWorkflow() {
       }
       try {
         const parsed = new URL(sourceUrl.trim());
-        if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.hash) {
-          setError("Use an HTTPS URL without embedded credentials or a fragment.");
+        if (sourceUrl.trim().length > 2048 || parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.hash) {
+          setError("Use an HTTPS URL of 2,048 characters or fewer, without embedded credentials or a fragment.");
           return;
         }
       } catch {
@@ -183,6 +183,11 @@ export function UploadWorkflow() {
 
     if (!file) {
       setError("Choose a video file first.");
+      return;
+    }
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    if (!extension || !["mp4", "mov", "mkv", "webm"].includes(extension)) {
+      setError("The file extension must be MP4, MOV, MKV, or WebM.");
       return;
     }
     if (!ALLOWED_TYPES.has(file.type)) {
