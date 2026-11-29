@@ -230,7 +230,21 @@ test("authenticated upload → clipping → editor render → durable download",
   expect(saved.edit_id).toMatch(/^[a-f0-9]{32}$/);
   const editId = saved.edit_id as string;
 
-  const renderResponse = await page.request.post(`/api/studio/jobs/${jobId}/edits/${editId}`, { timeout: 60_000 });
+  // Exercise the actual Studio editor controls: saved configuration and
+  // rendered output are separate actions, and a saved draft must not appear dirty.
+  await page.goto(`/dashboard/studio/${jobId}/editor`);
+  await expect(page.getByRole("heading", { name: "Studio editor" })).toBeVisible({ timeout: 60_000 });
+  const saveButton = page.getByRole("button", { name: "Save changes", exact: true });
+  await expect(saveButton).toBeDisabled({ timeout: 60_000 });
+  const renderButton = page.getByRole("button", { name: "Render MP4", exact: true });
+  await expect(renderButton).toBeEnabled({ timeout: 60_000 });
+  const renderResponsePromise = page.waitForResponse((response) =>
+    response.url().includes(`/api/studio/jobs/${jobId}/edits/${editId}`)
+      && response.request().method() === "POST",
+    { timeout: 60_000 },
+  );
+  await renderButton.click();
+  const renderResponse = await renderResponsePromise;
   const renderPayload = await renderResponse.json();
   expect(renderResponse.status(), JSON.stringify(renderPayload)).toBe(202);
 
