@@ -3,14 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BarChart3,
-  CreditCard,
   FolderKanban,
   LayoutDashboard,
   Scissors,
   Settings,
   Upload,
-  Cpu
 } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
@@ -23,11 +20,9 @@ type NavItem = {
 
 const items: NavItem[] = [
   { title: "Dashboard Overview", href: "/dashboard", icon: LayoutDashboard },
+  { title: "Projects", href: "/dashboard/projects", icon: FolderKanban },
   { title: "Video Ingestion", href: "/dashboard/upload", icon: Upload },
-  { title: "Project Clusters", href: "/dashboard/projects", icon: FolderKanban },
   { title: "AI Generated Clips", href: "/dashboard/clips", icon: Scissors },
-  { title: "Pipeline Analytics", href: "/dashboard/analytics", icon: BarChart3 },
-  { title: "Billing & Subscriptions", href: "/dashboard/billing", icon: CreditCard },
   { title: "Engine Settings", href: "/dashboard/settings", icon: Settings }
 ];
 
@@ -74,18 +69,10 @@ export function AppSidebar() {
         </nav>
       </div>
 
-      {/* Infrastructure Node Health Status Box */}
-      <div className="rounded-xl border border-neutral-900 bg-neutral-950/40 p-4 shadow-xl">
-        <div className="flex items-center gap-2 mb-2.5">
-          <div className="p-1.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-            <Cpu className="h-3.5 w-3.5 animate-pulse" />
-          </div>
-          <span className="text-xs font-bold text-neutral-200 font-mono uppercase tracking-tight">
-            Compute Node Ready
-          </span>
-        </div>
-        <p className="text-[11px] font-medium leading-relaxed text-neutral-400">
-          FastAPI gateway context, active Redis queue clusters, and stateless ephemeral FFmpeg rendering frames are synchronized.
+      <div className="rounded-xl border border-neutral-900 bg-neutral-950/40 p-4">
+        <p className="text-xs font-semibold text-neutral-200">Workspace</p>
+        <p className="mt-1 text-[11px] leading-relaxed text-neutral-500">
+          Manage projects, ingest source videos, and review generated clips.
         </p>
       </div>
     </aside>

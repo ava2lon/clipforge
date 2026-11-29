@@ -14,11 +14,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const getRouteTitle = (path: string | null): string => {
     if (!path) return "Workspace Console";
     if (path.startsWith("/dashboard/upload")) return "Video Ingestion Pipeline";
-    if (path.startsWith("/dashboard/projects")) return "Project Clusters";
+    if (path.startsWith("/dashboard/projects")) return "Projects";
     if (path.startsWith("/dashboard/clips")) return "AI Generated Clips";
-    if (path.startsWith("/dashboard/editor")) return "Linear Clip Canvas";
-    if (path.startsWith("/dashboard/analytics")) return "Engine Analytics";
-    if (path.startsWith("/dashboard/billing")) return "Usage Metering & Billing";
+    if (path.startsWith("/dashboard/studio")) return "Studio Editor";
     if (path.startsWith("/dashboard/settings")) return "Engine Configuration";
     return "Workspace Console";
   };
