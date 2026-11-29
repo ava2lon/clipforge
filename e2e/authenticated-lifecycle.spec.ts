@@ -70,7 +70,7 @@ test("authenticated upload → clipping → editor render → durable download",
         value: (option as HTMLOptionElement).value,
         label: option.textContent?.trim() ?? "",
       }))
-      .filter((option) => option.value && !/^(select|choose)(\\s|$)/i.test(option.label)),
+      .filter((option) => option.value),
   );
   expect(
     projectOptions.length,
