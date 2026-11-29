@@ -455,26 +455,38 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         <section className="order-1 min-w-0 space-y-4 xl:order-2">
           <div className="overflow-hidden rounded-xl border border-neutral-800 bg-black">
             <div className="flex min-h-[320px] items-center justify-center p-3">
-              <video
-                key={clip.name}
-                ref={videoRef}
-                src={clipUrl}
-                controls
-                playsInline
-                preload="metadata"
-                className="max-h-[72vh] max-w-full rounded-md"
-                onLoadedMetadata={(event) => {
-                  const length = event.currentTarget.duration;
-                  setDuration(length);
-                  setTrimEnd((current) => current === 0 || current > length ? length : current);
+              <div
+                className="relative mx-auto overflow-hidden rounded-md bg-neutral-900"
+                style={{
+                  aspectRatio: aspectRatio === "9:16" ? "9 / 16" : aspectRatio === "1:1" ? "1 / 1" : "16 / 9",
+                  width: aspectRatio === "9:16"
+                    ? "min(100%, 405px, calc(72vh * 9 / 16))"
+                    : aspectRatio === "1:1"
+                      ? "min(100%, 640px, 72vh)"
+                      : "min(100%, 960px, calc(72vh * 16 / 9))",
                 }}
-                onTimeUpdate={onTimeUpdate}
-                onPlay={() => setPlaying(true)}
-                onPause={() => setPlaying(false)}
-              />
+              >
+                <video
+                  key={clip.name}
+                  ref={videoRef}
+                  src={clipUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="h-full w-full object-cover"
+                  onLoadedMetadata={(event) => {
+                    const length = event.currentTarget.duration;
+                    setDuration(length);
+                    setTrimEnd((current) => current === 0 || current > length ? length : current);
+                  }}
+                  onTimeUpdate={onTimeUpdate}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                />
+              </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-800 bg-neutral-950 p-3">
-              <div className="text-xs text-neutral-400">Source preview {currentTime.toFixed(2)}s / {(duration || clip.duration).toFixed(2)}s</div>
+              <div className="text-xs text-neutral-400">Source preview · approximate {aspectRatio} output crop · {currentTime.toFixed(2)}s / {(duration || clip.duration).toFixed(2)}s</div>
               <Button size="sm" variant="outline" onClick={togglePlayback}>{playing ? <Pause className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}{playing ? "Pause" : "Play selection"}</Button>
             </div>
           </div>
