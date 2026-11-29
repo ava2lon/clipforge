@@ -282,6 +282,8 @@ export function UploadWorkflow() {
         setJobId(payload.jobId);
         setJob({ status: "processing", progress: 5, stage: payload.trackingPending ? "Submission received; recovering job tracking" : "Queued in Ava2lon Studio" });
       } catch (submitError) {
+        window.sessionStorage.removeItem(LAST_JOB_SESSION_KEY);
+        setJobId(null);
         const message = submitError instanceof Error ? submitError.message : "URL ingestion failed.";
         setError(message);
         setJob({ status: "failed", progress: 100, stage: "Source ingestion failed", error: message });
@@ -359,6 +361,8 @@ export function UploadWorkflow() {
       setJobId(submitPayload.jobId);
       setJob({ status: "processing", progress: 5, stage: submitPayload.trackingPending ? "Submission received; recovering job tracking" : "Queued in Ava2lon Studio" });
     } catch (submitError) {
+      window.sessionStorage.removeItem(LAST_JOB_SESSION_KEY);
+      setJobId(null);
       const message = submitError instanceof Error ? submitError.message : "Video processing failed.";
       setError(message);
       setJob({ status: "failed", progress: 100, stage: "Pipeline failed", error: message });
