@@ -69,3 +69,6 @@ jobs:
 
       - name: Run editor adapter contract tests
         run: npx playwright test e2e/editor-adapter.spec.ts --reporter=line
+
+      - name: Run Studio API retry policy tests
+        run: npx playwright test e2e/studio-request-policy.spec.ts --reporter=line
