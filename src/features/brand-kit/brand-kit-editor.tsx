@@ -79,6 +79,7 @@ export function BrandKitEditor() {
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const originalLogoPathRef = useRef<string | null>(null);
+  const uploadedLogoPathsRef = useRef<string[]>([]);
   const [brandKit, setBrandKit] = useState<BrandKit>(DEFAULT_BRAND_KIT);
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -141,6 +142,7 @@ export function BrandKitEditor() {
         await supabase.storage.from(BRAND_ASSET_BUCKET).remove([path]);
         throw signedUrlError ?? new Error("Could not create a private logo preview.");
       }
+      uploadedLogoPathsRef.current.push(path);
       setBrandKit((current) => ({ ...current, logoPath: path }));
       setLogoPreviewUrl(data.signedUrl);
       setNotice("Logo uploaded privately. Save your Brand Kit to keep this asset linked to your account.");
@@ -183,10 +185,19 @@ export function BrandKitEditor() {
 
       const previousPath = originalLogoPathRef.current;
       originalLogoPathRef.current = brandKit.logoPath;
-      if (previousPath && previousPath !== brandKit.logoPath) {
-        const { error: removeError } = await supabase.storage.from(BRAND_ASSET_BUCKET).remove([previousPath]);
-        if (removeError) setNotice("Brand Kit saved. The previous logo could not be removed and may need cleanup.");
-        else setNotice("Brand Kit saved to your account profile.");
+      const stalePaths = [...new Set([
+        ...uploadedLogoPathsRef.current.filter((path) => path !== brandKit.logoPath),
+        ...(previousPath && previousPath !== brandKit.logoPath ? [previousPath] : []),
+      ])];
+      uploadedLogoPathsRef.current = [];
+      if (stalePaths.length > 0) {
+        const { error: removeError } = await supabase.storage.from(BRAND_ASSET_BUCKET).remove(stalePaths);
+        if (removeError) {
+          uploadedLogoPathsRef.current = stalePaths;
+          setNotice("Brand Kit saved. Some superseded logo files could not be removed and may need cleanup.");
+        } else {
+          setNotice("Brand Kit saved to your account profile.");
+        }
       } else {
         setNotice("Brand Kit saved to your account profile.");
       }
