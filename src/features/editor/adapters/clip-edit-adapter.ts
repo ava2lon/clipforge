@@ -113,5 +113,8 @@ export function toClipEditPayload(draft: ClipEditDraft, clipDuration: number): C
     transition: draft.transition,
     transition_duration: draft.transition === "fade" ? draft.transitionDuration : 0,
     brand_template: draft.brandTemplate,
+    brand_primary_color: draft.brandPrimaryColor,
+    brand_accent_color: draft.brandAccentColor,
+    brand_font_family: draft.brandFontFamily,
   };
 }

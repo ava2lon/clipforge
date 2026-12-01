@@ -40,6 +40,9 @@ export type ClipEditDraft = {
   transition: TransitionType;
   transitionDuration: number;
   brandTemplate: BrandTemplate;
+  brandPrimaryColor: string;
+  brandAccentColor: string;
+  brandFontFamily: "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
 };
 
 export type ClipEditPayload = {
@@ -52,6 +55,9 @@ export type ClipEditPayload = {
   transition: TransitionType;
   transition_duration: number;
   brand_template: BrandTemplate;
+  brand_primary_color: string;
+  brand_accent_color: string;
+  brand_font_family: "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
 };
 
 export type EditState = {

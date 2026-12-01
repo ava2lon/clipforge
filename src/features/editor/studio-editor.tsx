@@ -51,8 +51,11 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     transition: "fade",
     transitionDuration: 0.5,
     brandTemplate: "classic",
+    brandPrimaryColor: "#080b12",
+    brandAccentColor: "#FDE047",
+    brandFontFamily: "Arial",
   });
-  const { trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition, transition, transitionDuration, brandTemplate } = draft;
+  const { trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition, transition, transitionDuration, brandTemplate, brandPrimaryColor, brandAccentColor, brandFontFamily } = draft;
   const setTrimStart = (value: SetStateAction<number>) => updateDraftField(setDraft, "trimStart", value);
   const setTrimEnd = (value: SetStateAction<number>) => updateDraftField(setDraft, "trimEnd", value);
   const setCaptions = (value: SetStateAction<StudioManifestCaption[]>) => updateDraftField(setDraft, "captions", value);
@@ -62,6 +65,9 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const setTransition = (value: SetStateAction<ClipEditDraft["transition"]>) => updateDraftField(setDraft, "transition", value);
   const setTransitionDuration = (value: SetStateAction<number>) => updateDraftField(setDraft, "transitionDuration", value);
   const setBrandTemplate = (value: SetStateAction<ClipEditDraft["brandTemplate"]>) => updateDraftField(setDraft, "brandTemplate", value);
+  const setBrandPrimaryColor = (value: string) => updateDraftField(setDraft, "brandPrimaryColor", value);
+  const setBrandAccentColor = (value: string) => updateDraftField(setDraft, "brandAccentColor", value);
+  const setBrandFontFamily = (value: ClipEditDraft["brandFontFamily"]) => updateDraftField(setDraft, "brandFontFamily", value);
   const [playing, setPlaying] = useState(false);
   const [selectedCaption, setSelectedCaption] = useState(0);
   const [mobilePanel, setMobilePanel] = useState<"transcript" | "settings" | null>(null);
@@ -78,7 +84,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const renderPollingError = useEditRenderStatus({ jobId, editState, onUpdate: handleRenderStatus });
   const currentDraft: ClipEditDraft = {
     trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition,
-    transition, transitionDuration, brandTemplate,
+    transition, transitionDuration, brandTemplate, brandPrimaryColor, brandAccentColor, brandFontFamily,
   };
   const currentDraftFingerprint = editDraftFingerprint(currentDraft);
   const isDirty = savedDraftFingerprint !== currentDraftFingerprint;
@@ -181,6 +187,9 @@ export function StudioEditor({ jobId }: { jobId: string }) {
           if (brandDefaults) {
             setCaptionStyle(brandDefaults.captionStyle);
             setCaptionPosition(brandDefaults.captionPosition);
+            setBrandPrimaryColor(brandDefaults.primaryColor);
+            setBrandAccentColor(brandDefaults.accentColor);
+            setBrandFontFamily(brandDefaults.fontFamily);
           }
           setBrandDefaultsApplied(true);
           return;
@@ -195,6 +204,9 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         setTransition(saved.settings.transition);
         setTransitionDuration(saved.settings.transition_duration);
         setBrandTemplate(saved.settings.brand_template);
+        setBrandPrimaryColor(saved.settings.brand_primary_color || "#080b12");
+        setBrandAccentColor(saved.settings.brand_accent_color || "#FDE047");
+        setBrandFontFamily(saved.settings.brand_font_family || "Arial");
         setEditState(saved);
         setSavedDraftFingerprint(editDraftFingerprint({
           trimStart: saved.settings.trim_start,
@@ -206,6 +218,9 @@ export function StudioEditor({ jobId }: { jobId: string }) {
           transition: saved.settings.transition,
           transitionDuration: saved.settings.transition_duration,
           brandTemplate: saved.settings.brand_template,
+          brandPrimaryColor: saved.settings.brand_primary_color || "#080b12",
+          brandAccentColor: saved.settings.brand_accent_color || "#FDE047",
+          brandFontFamily: saved.settings.brand_font_family || "Arial",
         }));
       })
       .catch((cause) => {
@@ -627,6 +642,20 @@ export function StudioEditor({ jobId }: { jobId: string }) {
               </label>
               <label className="block space-y-1 text-xs text-neutral-400">Brand template
                 <select value={brandTemplate} onChange={(event) => setBrandTemplate(event.target.value as typeof brandTemplate)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="classic">Classic · yellow</option><option value="creator">Creator · cyan</option><option value="clean">Clean · white</option><option value="neon">Neon · pink</option></select>
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1 text-xs text-neutral-400">Brand background
+                  <input aria-label="Brand background color" type="color" value={brandPrimaryColor} onChange={(event) => setBrandPrimaryColor(event.target.value)} className="h-9 w-full rounded border border-neutral-700 bg-neutral-900 p-1" />
+                </label>
+                <label className="block space-y-1 text-xs text-neutral-400">Caption accent
+                  <input aria-label="Caption accent color" type="color" value={brandAccentColor} onChange={(event) => setBrandAccentColor(event.target.value)} className="h-9 w-full rounded border border-neutral-700 bg-neutral-900 p-1" />
+                </label>
+              </div>
+              <label className="block space-y-1 text-xs text-neutral-400">Brand font
+                <select value={brandFontFamily} onChange={(event) => setBrandFontFamily(event.target.value as ClipEditDraft["brandFontFamily"])} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100">
+                  <option value="Arial">Arial</option><option value="Inter">Inter</option><option value="Georgia">Georgia</option><option value="Verdana">Verdana</option><option value="Impact">Impact</option>
+                </select>
+                <span className="block text-[10px] text-neutral-500">System fonts only; custom font-file uploads are not supported yet.</span>
               </label>
               <label className="block space-y-1 text-xs text-neutral-400">Caption animation
                 <select value={captionStyle} onChange={(event) => setCaptionStyle(event.target.value as typeof captionStyle)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="karaoke">Karaoke</option><option value="bold">Bold</option><option value="minimal">Minimal</option></select>
