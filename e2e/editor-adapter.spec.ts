@@ -28,6 +28,9 @@ const validDraft: ClipEditDraft = {
   transition: "none",
   transitionDuration: 0.5,
   brandTemplate: "classic",
+  brandPrimaryColor: "#080b12",
+  brandAccentColor: "#FDE047",
+  brandFontFamily: "Arial",
 };
 
 test("manifest parser keeps valid clip metadata and drops malformed entries", () => {
@@ -67,6 +70,9 @@ test("edit adapter maps the canonical draft to the existing API contract", () =>
     transition: "none",
     transition_duration: 0,
     brand_template: "classic",
+    brand_primary_color: "#080b12",
+    brand_accent_color: "#FDE047",
+    brand_font_family: "Arial",
   });
 });
 
