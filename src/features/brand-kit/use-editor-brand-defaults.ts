@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
+import { createStorageTimeoutFetch } from "@/lib/supabase/storage-timeout-fetch";
 
 export type EditorBrandDefaults = {
   captionStyle: "karaoke" | "bold" | "minimal";
@@ -16,6 +17,7 @@ export function useEditorBrandDefaults() {
     () => createBrowserClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { global: { fetch: createStorageTimeoutFetch() } },
     ),
     [],
   );

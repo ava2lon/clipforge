@@ -78,3 +78,6 @@ jobs:
 
       - name: Run managed binary stream tests
         run: npx playwright test e2e/managed-response-stream.spec.ts --reporter=line
+
+      - name: Run Supabase Storage timeout tests
+        run: npx playwright test e2e/storage-timeout-fetch.spec.ts --reporter=line

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { createStorageTimeoutFetch } from "@/lib/supabase/storage-timeout-fetch";
 
 /**
  * Instantiates a type-safe, authenticated Supabase Client context
@@ -22,6 +23,9 @@ export async function createClient() {
     supabaseUrl,
     supabaseAnonKey,
     {
+      global: {
+        fetch: createStorageTimeoutFetch(),
+      },
       cookies: {
         /**
          * Resolves the complete incoming raw cookie store payload arrays

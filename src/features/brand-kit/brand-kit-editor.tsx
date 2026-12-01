@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { createStorageTimeoutFetch } from "@/lib/supabase/storage-timeout-fetch";
 
 type CaptionStyle = "Karaoke" | "Bold" | "Minimal";
 type CaptionPosition = "Top" | "Center" | "Bottom";
@@ -74,7 +75,11 @@ async function validateLogoFile(file: File) {
 
 export function BrandKitEditor() {
   const supabase = useMemo(
-    () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!),
+    () => createBrowserClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { global: { fetch: createStorageTimeoutFetch() } },
+    ),
     [],
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
