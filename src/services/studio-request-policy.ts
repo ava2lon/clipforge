@@ -20,3 +20,28 @@ export function getStudioRetryDelayMs(
 
   return Math.min(2_000, Math.max(0, retryAt - now));
 }
+
+
+export function waitForStudioRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException("Client disconnected.", "AbortError"));
+  }
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(new DOMException("Client disconnected.", "AbortError"));
+    };
+    const timeout = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, Math.max(0, delayMs));
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
