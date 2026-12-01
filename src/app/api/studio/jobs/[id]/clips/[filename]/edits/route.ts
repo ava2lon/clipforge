@@ -55,6 +55,21 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       }
       workerSettings.brand_logo_url = signedLogo.signedUrl;
     }
+    // Resolve the logo from authenticated user metadata, never from a browser-supplied URL.
+    const savedBrandKit = user.user_metadata?.clipforge_brand_kit;
+    const logoPath = savedBrandKit && typeof savedBrandKit === "object"
+      ? (savedBrandKit as Record<string, unknown>).logoPath
+      : null;
+    if (typeof logoPath === "string" &&
+        new RegExp("^" + user.id + "/brand-kit/[0-9a-f-]{36}[.](png|jpg|webp)$", "i").test(logoPath)) {
+      const { data: signedLogo, error: signedLogoError } = await supabase.storage
+        .from("brand-assets")
+        .createSignedUrl(logoPath, 300);
+      if (signedLogoError || !signedLogo?.signedUrl) {
+        return NextResponse.json({ error: "Your saved Brand Kit logo is unavailable. Upload it again before saving this edit." }, { status: 409 });
+      }
+      workerSettings.brand_logo_url = signedLogo.signedUrl;
+    }
     const result = await saveStudioClipEdit(
       job.worker_node_id,
       filename,
