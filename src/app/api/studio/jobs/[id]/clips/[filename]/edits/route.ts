@@ -34,14 +34,37 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     if (!Array.isArray(settings.captions) || settings.captions.length > 300) {
       return NextResponse.json({ error: "A maximum of 300 caption words is allowed." }, { status: 400 });
     }
-    const result = await saveStudioClipEdit(job.worker_node_id, filename, settings);
+    const workerSettings = { ...settings };
+    const persistedSettings = { ...settings };
+    // Never accept a browser-supplied signed URL. Resolve the current user's saved private logo path server-side.
+    delete workerSettings.brand_logo_url;
+    delete persistedSettings.brand_logo_url;
+    const savedBrandKit = user.user_metadata?.clipforge_brand_kit;
+    const logoPath = savedBrandKit && typeof savedBrandKit === "object"
+      ? (savedBrandKit as Record<string, unknown>).logoPath
+      : null;
+    if (typeof logoPath === "string" &&
+        new RegExp("^" + user.id + "/brand-kit/[0-9a-f-]{36}[.](png|jpg|webp)$", "i").test(logoPath)) {
+      const { data: signedLogo, error: signedLogoError } = await supabase.storage
+        .from("brand-assets")
+        .createSignedUrl(logoPath, 300);
+      if (signedLogoError || !signedLogo?.signedUrl) {
+        return NextResponse.json({ error: "Your saved Brand Kit logo is unavailable. Upload it again before saving this edit." }, { status: 409 });
+      }
+      workerSettings.brand_logo_url = signedLogo.signedUrl;
+    }
+    const result = await saveStudioClipEdit(
+      job.worker_node_id,
+      filename,
+      workerSettings as Parameters<typeof saveStudioClipEdit>[2],
+    );
     const { error: persistError } = await supabase.from("studio_clip_edits").upsert({
       job_id: job.id,
       edit_id: result.edit_id,
       project_id: job.project_id,
       user_id: user.id,
       clip_name: filename,
-      settings,
+      settings: persistedSettings,
       state: result.state,
       failure_reason: result.failure_reason || null,
       updated_at: new Date().toISOString(),
