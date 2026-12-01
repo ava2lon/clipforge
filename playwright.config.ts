@@ -10,7 +10,7 @@ export default defineConfig({
   timeout: 165 * 60 * 1000,
   expect: { timeout: 30_000 },
   use: {
-    baseURL: process.env.E2E_BASE_URL || "https://clipforge-seven-tau.vercel.app",
+    baseURL: process.env.E2E_BASE_URL || "https://clipforge-ai-ava2lon.vercel.app",
     actionTimeout: 20_000,
     navigationTimeout: 60_000,
     trace: "retain-on-failure",
