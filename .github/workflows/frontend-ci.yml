@@ -72,3 +72,6 @@ jobs:
 
       - name: Run Studio API retry policy tests
         run: npx playwright test e2e/studio-request-policy.spec.ts --reporter=line
+
+      - name: Run structured observability contract tests
+        run: npx playwright test e2e/server-observability.spec.ts --reporter=line
