@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   FolderKanban,
   LayoutDashboard,
+  Palette,
   Scissors,
   Settings,
   Upload,
@@ -23,26 +24,23 @@ const items: NavItem[] = [
   { title: "Projects", href: "/dashboard/projects", icon: FolderKanban },
   { title: "Video Ingestion", href: "/dashboard/upload", icon: Upload },
   { title: "AI Generated Clips", href: "/dashboard/clips", icon: Scissors },
-  { title: "Engine Settings", href: "/dashboard/settings", icon: Settings }
+  { title: "Brand Kit", href: "/dashboard/brand-kit", icon: Palette },
+  { title: "Engine Settings", href: "/dashboard/settings", icon: Settings },
 ];
 
 export function AppSidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="hidden min-h-screen w-64 border-r border-neutral-900 bg-neutral-950/60 p-5 backdrop-blur-md lg:flex flex-col justify-between shrink-0 sticky top-0 self-start">
+    <aside className="hidden min-h-screen w-64 shrink-0 flex-col justify-between self-start sticky top-0 border-r border-neutral-900 bg-neutral-950/60 p-5 backdrop-blur-md lg:flex">
       <div className="space-y-8">
-        {/* Branding Enclosure */}
         <div className="px-2">
           <Logo />
         </div>
-
-        {/* Navigation Core Index Matrix */}
         <nav className="space-y-1">
           {items.map((item) => {
-            // Evaluates exact roots or downstream child path extensions
-            const isActive = 
-              pathname === item.href || 
+            const isActive =
+              pathname === item.href ||
               (item.href !== "/dashboard" && pathname?.startsWith(item.href));
 
             return (
@@ -50,17 +48,17 @@ export function AppSidebar() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-semibold tracking-tight transition-all uppercase font-mono select-none border border-transparent",
+                  "flex select-none items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-xs font-mono font-semibold uppercase tracking-tight transition-all",
                   isActive
-                    ? "bg-neutral-900 border-neutral-800 text-emerald-400 shadow-inner"
-                    : "text-neutral-400 hover:bg-neutral-900/50 hover:text-neutral-200"
+                    ? "border-neutral-800 bg-neutral-900 text-emerald-400 shadow-inner"
+                    : "text-neutral-400 hover:bg-neutral-900/50 hover:text-neutral-200",
                 )}
               >
-                <item.icon 
+                <item.icon
                   className={cn(
                     "h-4 w-4 shrink-0 transition-colors",
-                    isActive ? "text-emerald-400" : "text-neutral-500 group-hover:text-neutral-300"
-                  )} 
+                    isActive ? "text-emerald-400" : "text-neutral-500 group-hover:text-neutral-300",
+                  )}
                 />
                 <span>{item.title}</span>
               </Link>
@@ -72,7 +70,7 @@ export function AppSidebar() {
       <div className="rounded-xl border border-neutral-900 bg-neutral-950/40 p-4">
         <p className="text-xs font-semibold text-neutral-200">Workspace</p>
         <p className="mt-1 text-[11px] leading-relaxed text-neutral-500">
-          Manage projects, ingest source videos, and review generated clips.
+          Manage projects, ingest source videos, review clips, and maintain reusable brand defaults.
         </p>
       </div>
     </aside>
