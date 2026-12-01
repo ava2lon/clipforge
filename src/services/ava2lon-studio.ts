@@ -1,5 +1,6 @@
 import "server-only";
 import { getStudioRetryDelayMs, shouldRetryStudioRequest } from "@/services/studio-request-policy";
+import { logServerEvent } from "@/lib/server/observability";
 
 export interface StudioJobSubmission {
   job_id: string;
@@ -38,6 +39,9 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
   const method = (init.method || "GET").toUpperCase();
   const requestTimeoutMs = timeoutMs ?? (method === "GET" ? 30_000 : 120_000);
   const maxAttempts = method === "GET" ? 3 : 1;
+  const requestId = crypto.randomUUID();
+  const startedAt = Date.now();
+  let lastStatus: number | undefined;
   const route = path
     .split("?")[0]
     .replace(/[0-9a-f-]{32,}/gi, ":id")
@@ -64,16 +68,13 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
       });
 
       if (!response.ok) {
+        lastStatus = response.status;
         if (attempt < maxAttempts && shouldRetryStudioRequest(method, response.status)) {
           const delayMs = getStudioRetryDelayMs(response.headers.get("retry-after"), attempt);
-          console.warn("[studio-api]", JSON.stringify({
-            event: "upstream_retry",
-            method,
-            route,
-            status: response.status,
-            attempt,
-            delay_ms: delayMs,
-          }));
+          logServerEvent("warn", "studio.upstream_retry", {
+            requestId, method, route, status: response.status, attempt,
+            durationMs: Date.now() - startedAt, reason: "http_status",
+          });
           await new Promise((resolve) => setTimeout(resolve, delayMs));
           continue;
         }
@@ -94,17 +95,19 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
       const retryableNetworkFailure = !(error instanceof Error) || error.name === "TypeError" || timedOut;
       if (attempt < maxAttempts && method === "GET" && retryableNetworkFailure) {
         const delayMs = getStudioRetryDelayMs(null, attempt);
-        console.warn("[studio-api]", JSON.stringify({
-          event: "upstream_retry",
-          method,
-          route,
+        logServerEvent("warn", "studio.upstream_retry", {
+          requestId, method, route, attempt, durationMs: Date.now() - startedAt,
           reason: timedOut ? "timeout" : "network_error",
-          attempt,
-          delay_ms: delayMs,
-        }));
+        });
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         continue;
       }
+      logServerEvent("error", "studio.upstream_request_failed", {
+        requestId, method, route, status: lastStatus, attempt,
+        durationMs: Date.now() - startedAt,
+        reason: timedOut ? "timeout" : lastStatus ? "http_status" : "network_or_response_error",
+        error,
+      });
       if (timedOut) {
         throw new Error(`Ava2lon Studio request timed out after ${requestTimeoutMs}ms.`);
       }
