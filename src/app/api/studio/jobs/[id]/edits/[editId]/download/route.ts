@@ -39,7 +39,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
   }
 
   try {
-    const artifact = await downloadStudioClipEdit(job.worker_node_id, editId);
+    const artifact = await downloadStudioClipEdit(job.worker_node_id, editId, _request.signal);
     const headers = new Headers({
       "Content-Type": "video/mp4",
       "Content-Disposition": `${new URL(_request.url).searchParams.get("preview") === "1" ? "inline" : "attachment"}; filename="clipforge-edited-${editId.slice(0, 8)}.mp4"`,
@@ -50,7 +50,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
     if (length) headers.set("Content-Length", length);
     return new NextResponse(artifact.body, { status: 200, headers });
   } catch (error) {
-    console.error("Edited clip download failed:", error);
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Edited export is not ready." }, { status: 502 });
+    console.error("Edited clip download failed.");
+    return NextResponse.json({ error: "Edited export is not ready. Please retry." }, { status: 502 });
   }
 }
