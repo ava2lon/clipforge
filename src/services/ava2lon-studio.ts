@@ -42,7 +42,7 @@ async function fetchStudioBinary(
     logServerEvent("error", "studio.binary_transfer_failed", {
       requestId,
       method: "GET",
-      route: path.replace(/[0-9a-f-]{32,}/gi, ":id").replace(/clip-\\d{2}\\.mp4/gi, ":clip"),
+      route: path.replace(/[0-9a-f-]{32,}/gi, ":id").replace(/clip-\d{2}\.mp4/gi, ":clip"),
       durationMs: Date.now() - startedAt,
       reason: timedOut ? "timeout" : callerSignal?.aborted ? "client_abort" : "upstream_error",
       error,
