@@ -2,6 +2,83 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { getStudioRetryDelayMs, shouldRetryStudioRequest } from "@/services/studio-request-policy";
 import { logServerEvent } from "@/lib/server/observability";
+import { manageResponseStream } from "@/lib/server/managed-response-stream";
+
+const STUDIO_CLIP_TRANSFER_TIMEOUT_MS = 3 * 60 * 1_000;
+const STUDIO_EXPORT_TRANSFER_TIMEOUT_MS = 10 * 60 * 1_000;
+
+async function fetchStudioBinary(
+  path: string,
+  headers: HeadersInit,
+  timeoutMs: number,
+  callerSignal?: AbortSignal,
+): Promise<Response> {
+  const { baseUrl } = studioConfig();
+  const controller = new AbortController();
+  const requestId = randomUUID();
+  const startedAt = Date.now();
+  let timedOut = false;
+  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new DOMException("Studio binary transfer timed out.", "TimeoutError"));
+  }, timeoutMs);
+  const cleanup = () => {
+    clearTimeout(timeout);
+    callerSignal?.removeEventListener("abort", onCallerAbort);
+  };
+
+  if (callerSignal?.aborted) {
+    cleanup();
+    throw new DOMException("Client disconnected.", "AbortError");
+  }
+  callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+  if (callerSignal?.aborted) onCallerAbort();
+
+  let failureReported = false;
+  const reportFailure = (error: unknown) => {
+    if (failureReported) return;
+    failureReported = true;
+    logServerEvent("error", "studio.binary_transfer_failed", {
+      requestId,
+      method: "GET",
+      route: path.replace(/[0-9a-f-]{32,}/gi, ":id").replace(/clip-\d{2}\.mp4/gi, ":clip"),
+      durationMs: Date.now() - startedAt,
+      reason: timedOut ? "timeout" : callerSignal?.aborted ? "client_abort" : "upstream_error",
+      error,
+    });
+  };
+
+  try {
+    const response = await fetch(`${baseUrl}${path}`, {
+      headers,
+      signal: controller.signal,
+      cache: "no-store",
+      redirect: "error",
+    });
+
+    if (!response.ok && response.status !== 206) {
+      await response.body?.cancel().catch(() => undefined);
+      cleanup();
+      throw new Error(`Studio binary endpoint returned HTTP ${response.status}.`);
+    }
+
+    return manageResponseStream(response, { controller, cleanup, onError: reportFailure });
+  } catch (error) {
+    cleanup();
+    logServerEvent("error", "studio.binary_transfer_failed", {
+      requestId,
+      method: "GET",
+      route: path.replace(/[0-9a-f-]{32,}/gi, ":id").replace(/clip-\d{2}\.mp4/gi, ":clip"),
+      durationMs: Date.now() - startedAt,
+      reason: timedOut ? "timeout" : callerSignal?.aborted ? "client_abort" : "upstream_error",
+      error,
+    });
+    if (timedOut) throw new Error(`Studio binary transfer timed out after ${timeoutMs}ms.`);
+    if (callerSignal?.aborted) throw new DOMException("Client disconnected.", "AbortError");
+    throw error;
+  }
+}
 
 export interface StudioJobSubmission {
   job_id: string;
@@ -147,7 +224,7 @@ export function getStudioJob(jobId: string): Promise<StudioJobStatus> {
   return studioRequest<StudioJobStatus>(`/status/${encodeURIComponent(jobId)}`, { method: "GET" }, 30_000);
 }
 
-export async function downloadStudioJob(jobId: string): Promise<Response> {
+export async function downloadStudioJob(jobId: string, signal?: AbortSignal): Promise<Response> {
   const { baseUrl, apiKey } = studioConfig();
   const status = await getStudioJob(jobId);
   if (status.state !== "COMPLETED") {
@@ -157,22 +234,18 @@ export async function downloadStudioJob(jobId: string): Promise<Response> {
   const downloadUrl = status.download_url || `/download/${encodeURIComponent(jobId)}`;
   const target = new URL(downloadUrl, baseUrl);
   const expectedPath = `/download/${encodeURIComponent(jobId)}`;
-
   if (target.origin !== new URL(baseUrl).origin || target.pathname !== expectedPath) {
     throw new Error("Studio returned an unexpected download URL; refusing to proxy it.");
   }
 
-  const response = await fetch(target, {
-    headers: { "X-API-Key": apiKey },
-    cache: "no-store",
-    redirect: "error",
-  });
-
-  if (!response.ok) {
-    throw new Error(`Studio artifact download failed with HTTP ${response.status}.`);
-  }
-  return response;
+  return fetchStudioBinary(
+    expectedPath,
+    { "X-API-Key": apiKey, "Accept": "application/zip, application/octet-stream" },
+    STUDIO_EXPORT_TRANSFER_TIMEOUT_MS,
+    signal,
+  );
 }
+
 
 
 export interface StudioManifestCaption {
@@ -205,22 +278,22 @@ export function getStudioManifest(jobId: string): Promise<StudioManifest> {
   return studioRequest<StudioManifest>(`/manifest/${encodeURIComponent(jobId)}`, { method: "GET" }, 30_000);
 }
 
-export async function getStudioClip(jobId: string, filename: string, range?: string): Promise<Response> {
+export async function getStudioClip(
+  jobId: string,
+  filename: string,
+  range?: string,
+  signal?: AbortSignal,
+): Promise<Response> {
   if (!/^[a-f0-9]{32}$/.test(jobId) || !/^clip-\d{2}\.mp4$/.test(filename)) {
     throw new Error("Invalid Studio clip reference.");
   }
-  const { baseUrl, apiKey } = studioConfig();
+  const { apiKey } = studioConfig();
   const headers = new Headers({ "X-API-Key": apiKey, "Accept": "video/mp4" });
   if (range) headers.set("Range", range);
-  const response = await fetch(
-    `${baseUrl}/clip/${encodeURIComponent(jobId)}/${encodeURIComponent(filename)}`,
-    { headers, cache: "no-store", redirect: "error" },
-  );
-  if (!response.ok && response.status !== 206) {
-    throw new Error(`Studio clip retrieval failed with HTTP ${response.status}.`);
-  }
-  return response;
+  const path = `/clip/${encodeURIComponent(jobId)}/${encodeURIComponent(filename)}`;
+  return fetchStudioBinary(path, headers, STUDIO_CLIP_TRANSFER_TIMEOUT_MS, signal);
 }
+
 
 
 export interface StudioClipEditCaption {
@@ -283,15 +356,22 @@ export function getStudioClipEdit(jobId: string, editId: string): Promise<Studio
   );
 }
 
-export async function downloadStudioClipEdit(jobId: string, editId: string): Promise<Response> {
-  const { baseUrl, apiKey } = studioConfig();
-  const response = await fetch(
-    `${baseUrl}/edit/${encodeURIComponent(jobId)}/${encodeURIComponent(editId)}/download`,
-    { headers: { "X-API-Key": apiKey, "Accept": "video/mp4" }, cache: "no-store", redirect: "error" },
+export async function downloadStudioClipEdit(
+  jobId: string,
+  editId: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const { apiKey } = studioConfig();
+  const path = `/edit/${encodeURIComponent(jobId)}/${encodeURIComponent(editId)}/download`;
+  return fetchStudioBinary(
+    path,
+    { "X-API-Key": apiKey, "Accept": "video/mp4" },
+    STUDIO_EXPORT_TRANSFER_TIMEOUT_MS,
+    signal,
   );
-  if (!response.ok) throw new Error(`Edited export download failed with HTTP ${response.status}.`);
-  return response;
 }
+
+
 
 
 export interface StudioClipEditVersion extends StudioClipEditStatus {

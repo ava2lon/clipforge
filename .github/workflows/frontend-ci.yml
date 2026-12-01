@@ -75,3 +75,6 @@ jobs:
 
       - name: Run structured observability contract tests
         run: npx playwright test e2e/server-observability.spec.ts --reporter=line
+
+      - name: Run managed binary stream tests
+        run: npx playwright test e2e/managed-response-stream.spec.ts --reporter=line

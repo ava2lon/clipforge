@@ -47,7 +47,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
   }
 
   try {
-    const artifact = await downloadStudioJob(job.worker_node_id);
+    const artifact = await downloadStudioJob(job.worker_node_id, _request.signal);
     const headers = new Headers({
       "Content-Type": artifact.headers.get("content-type") || "application/octet-stream",
       "Content-Disposition": artifact.headers.get("content-disposition") || 'attachment; filename="clipforge-clips.zip"',
@@ -59,9 +59,9 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
     return new NextResponse(artifact.body, { status: 200, headers });
   } catch (error) {
-    console.error("Studio artifact download failed:", error);
+    console.error("Studio artifact download failed.");
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Artifact download failed." },
+      { error: "Artifact download failed. Please retry." },
       { status: 502 }
     );
   }
