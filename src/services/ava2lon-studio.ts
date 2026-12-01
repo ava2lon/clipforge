@@ -39,7 +39,14 @@ async function fetchStudioBinary(
   const reportFailure = (error: unknown) => {
     if (failureReported) return;
     failureReported = true;
-    reportFailure(error);
+    logServerEvent("error", "studio.binary_transfer_failed", {
+      requestId,
+      method: "GET",
+      route: path.replace(/[0-9a-f-]{32,}/gi, ":id").replace(/clip-\\d{2}\\.mp4/gi, ":clip"),
+      durationMs: Date.now() - startedAt,
+      reason: timedOut ? "timeout" : callerSignal?.aborted ? "client_abort" : "upstream_error",
+      error,
+    });
   };
 
   try {
@@ -277,7 +284,7 @@ export async function getStudioClip(
   range?: string,
   signal?: AbortSignal,
 ): Promise<Response> {
-  if (!/^[a-f0-9]{32}$/.test(jobId) || !/^clip-\\d{2}\\.mp4$/.test(filename)) {
+  if (!/^[a-f0-9]{32}$/.test(jobId) || !/^clip-\d{2}\.mp4$/.test(filename)) {
     throw new Error("Invalid Studio clip reference.");
   }
   const { apiKey } = studioConfig();
