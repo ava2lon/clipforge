@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,9 +11,14 @@ type CaptionStyle = "Karaoke" | "Bold" | "Minimal";
 type CaptionPosition = "Top" | "Center" | "Bottom";
 type BrandFont = "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
 const BRAND_FONTS: readonly BrandFont[] = ["Arial", "Inter", "Georgia", "Verdana", "Impact"];
+const BRAND_ASSET_BUCKET = "brand-assets";
+const MAX_LOGO_BYTES = 5 * 1024 * 1024;
+const MAX_LOGO_DIMENSION = 4096;
+const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+
 type BrandKit = {
   brandName: string;
-  logoUrl: string;
+  logoPath: string | null;
   primaryColor: string;
   accentColor: string;
   fontFamily: BrandFont;
@@ -23,7 +28,7 @@ type BrandKit = {
 
 const DEFAULT_BRAND_KIT: BrandKit = {
   brandName: "",
-  logoUrl: "",
+  logoPath: null,
   primaryColor: "#111827",
   accentColor: "#34d399",
   fontFamily: "Inter",
@@ -36,7 +41,9 @@ function normalizeBrandKit(value: unknown): BrandKit {
   const source = value as Partial<BrandKit>;
   return {
     brandName: typeof source.brandName === "string" ? source.brandName.slice(0, 80) : "",
-    logoUrl: typeof source.logoUrl === "string" ? source.logoUrl.slice(0, 2048) : "",
+    // Legacy remote logoUrl values are deliberately ignored. Only private Storage paths are accepted.
+    logoPath: typeof source.logoPath === "string" && /^[0-9a-f-]{36}\\/brand-kit\\/[0-9a-f-]{36}\\.(png|jpg|webp)$/i.test(source.logoPath)
+      ? source.logoPath : null,
     primaryColor: typeof source.primaryColor === "string" && /^#[0-9a-fA-F]{6}$/.test(source.primaryColor) ? source.primaryColor : DEFAULT_BRAND_KIT.primaryColor,
     accentColor: typeof source.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(source.accentColor) ? source.accentColor : DEFAULT_BRAND_KIT.accentColor,
     fontFamily: BRAND_FONTS.includes(source.fontFamily as BrandFont) ? source.fontFamily as BrandFont : DEFAULT_BRAND_KIT.fontFamily,
@@ -45,14 +52,38 @@ function normalizeBrandKit(value: unknown): BrandKit {
   };
 }
 
+async function validateLogoFile(file: File) {
+  if (!LOGO_TYPES.includes(file.type as (typeof LOGO_TYPES)[number])) {
+    throw new Error("Choose a PNG, JPEG, or WebP image. SVG and other formats are not supported.");
+  }
+  if (file.size <= 0 || file.size > MAX_LOGO_BYTES) {
+    throw new Error("Logo files must be between 1 byte and 5 MB.");
+  }
+  if (typeof createImageBitmap !== "function") {
+    throw new Error("This browser cannot validate image dimensions. Try a current browser.");
+  }
+  const bitmap = await createImageBitmap(file);
+  try {
+    if (bitmap.width < 1 || bitmap.height < 1 || bitmap.width > MAX_LOGO_DIMENSION || bitmap.height > MAX_LOGO_DIMENSION) {
+      throw new Error("Logo dimensions must not exceed 4096 × 4096 pixels.");
+    }
+  } finally {
+    bitmap.close();
+  }
+}
+
 export function BrandKitEditor() {
   const supabase = useMemo(
     () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!),
     [],
   );
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const originalLogoPathRef = useRef<string | null>(null);
   const [brandKit, setBrandKit] = useState<BrandKit>(DEFAULT_BRAND_KIT);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -64,9 +95,18 @@ export function BrandKitEditor() {
       if (authError || !user) {
         setError("Your session is unavailable. Sign in again to load your Brand Kit.");
       } else {
-        setBrandKit(normalizeBrandKit(user.user_metadata?.clipforge_brand_kit));
+        const saved = normalizeBrandKit(user.user_metadata?.clipforge_brand_kit);
+        originalLogoPathRef.current = saved.logoPath;
+        setBrandKit(saved);
+        if (saved.logoPath) {
+          const { data, error: signedUrlError } = await supabase.storage
+            .from(BRAND_ASSET_BUCKET)
+            .createSignedUrl(saved.logoPath, 3600);
+          if (active && !signedUrlError && data?.signedUrl) setLogoPreviewUrl(data.signedUrl);
+          if (active && signedUrlError) setError("Your saved logo could not be previewed. You can upload it again.");
+        }
       }
-      setLoading(false);
+      if (active) setLoading(false);
     }
     void load();
     return () => { active = false; };
@@ -76,6 +116,40 @@ export function BrandKitEditor() {
     setBrandKit((current) => ({ ...current, [key]: value }));
     setNotice(null);
     setError(null);
+  }
+
+  async function uploadLogo(file: File) {
+    setUploading(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await validateLogoFile(file);
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (authError || !user) throw new Error("Your session has expired. Sign in again.");
+      const extension = file.type === "image/jpeg" ? "jpg" : file.type === "image/png" ? "png" : "webp";
+      const path = `${user.id}/brand-kit/${crypto.randomUUID()}.${extension}`;
+      const { error: uploadError } = await supabase.storage.from(BRAND_ASSET_BUCKET).upload(path, file, {
+        cacheControl: "3600",
+        contentType: file.type,
+        upsert: false,
+      });
+      if (uploadError) throw uploadError;
+      const { data, error: signedUrlError } = await supabase.storage
+        .from(BRAND_ASSET_BUCKET)
+        .createSignedUrl(path, 3600);
+      if (signedUrlError || !data?.signedUrl) {
+        await supabase.storage.from(BRAND_ASSET_BUCKET).remove([path]);
+        throw signedUrlError ?? new Error("Could not create a private logo preview.");
+      }
+      setBrandKit((current) => ({ ...current, logoPath: path }));
+      setLogoPreviewUrl(data.signedUrl);
+      setNotice("Logo uploaded privately. Save your Brand Kit to keep this asset linked to your account.");
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "Could not upload your logo.");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
   }
 
   async function save() {
@@ -95,14 +169,27 @@ export function BrandKitEditor() {
         data: {
           ...(user.user_metadata ?? {}),
           clipforge_brand_kit: {
-            ...brandKit,
             brandName: brandKit.brandName.trim(),
-            fontFamily: brandKit.fontFamily.trim(),
+            logoPath: brandKit.logoPath,
+            primaryColor: brandKit.primaryColor,
+            accentColor: brandKit.accentColor,
+            fontFamily: brandKit.fontFamily,
+            captionStyle: brandKit.captionStyle,
+            captionPosition: brandKit.captionPosition,
           },
         },
       });
       if (updateError) throw updateError;
-      setNotice("Brand Kit saved to your account profile.");
+
+      const previousPath = originalLogoPathRef.current;
+      originalLogoPathRef.current = brandKit.logoPath;
+      if (previousPath && previousPath !== brandKit.logoPath) {
+        const { error: removeError } = await supabase.storage.from(BRAND_ASSET_BUCKET).remove([previousPath]);
+        if (removeError) setNotice("Brand Kit saved. The previous logo could not be removed and may need cleanup.");
+        else setNotice("Brand Kit saved to your account profile.");
+      } else {
+        setNotice("Brand Kit saved to your account profile.");
+      }
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Could not save your Brand Kit.");
     } finally {
@@ -126,10 +213,36 @@ export function BrandKitEditor() {
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="brand-logo">Logo asset</Label>
-                <Input id="brand-logo" value="Logo uploads unavailable" disabled aria-describedby="brand-logo-help" />
-                <p id="brand-logo-help" className="text-[11px] text-neutral-500">
-                  Logo upload and rendering will be enabled after private, account-scoped asset storage is provisioned. Existing remote logo URLs are retained as legacy metadata but are not fetched or rendered.
+                <input
+                  ref={fileInputRef}
+                  id="brand-logo"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="sr-only"
+                  disabled={uploading || saving}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void uploadLogo(file);
+                  }}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="outline" onClick={() => fileInputRef.current?.click()} disabled={uploading || saving}>
+                    {uploading ? "Uploading…" : brandKit.logoPath ? "Replace logo" : "Upload logo"}
+                  </Button>
+                  {brandKit.logoPath && (
+                    <Button type="button" variant="ghost" onClick={() => { update("logoPath", null); setLogoPreviewUrl(null); }} disabled={uploading || saving}>
+                      Remove logo
+                    </Button>
+                  )}
+                </div>
+                <p className="text-[11px] text-neutral-500">
+                  Private account storage. PNG, JPEG or WebP only; maximum 5 MB and 4096 × 4096 pixels. SVG and remote URLs are not accepted.
                 </p>
+                {logoPreviewUrl && (
+                  <div className="flex h-24 w-40 items-center justify-center overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 p-2">
+                    <div role="img" aria-label="Uploaded brand logo preview" className="h-full w-full bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url("${logoPreviewUrl}")` }} />
+                  </div>
+                )}
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="grid gap-2">
@@ -170,7 +283,7 @@ export function BrandKitEditor() {
               </div>
               {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
               {notice && <p role="status" className="text-xs text-emerald-400">{notice}</p>}
-              <div><Button onClick={save} disabled={saving || loading}>{saving ? "Saving…" : "Save Brand Kit"}</Button></div>
+              <div><Button onClick={save} disabled={saving || loading || uploading}>{saving ? "Saving…" : "Save Brand Kit"}</Button></div>
             </div>
           )}
         </CardContent>
@@ -183,7 +296,8 @@ export function BrandKitEditor() {
         </CardHeader>
         <CardContent>
           <div className="relative flex aspect-[9/16] max-h-[560px] items-center justify-center overflow-hidden rounded-xl border border-neutral-800" style={{ backgroundColor: brandKit.primaryColor }}>
-            <div className="absolute left-4 top-4 flex h-12 max-w-[45%] items-center justify-center rounded border border-white/20 bg-black/20 px-3 text-xs font-bold text-white/80">
+            <div className="absolute left-4 top-4 flex h-12 max-w-[45%] items-center justify-center gap-2 rounded border border-white/20 bg-black/20 px-3 text-xs font-bold text-white/80">
+              {logoPreviewUrl && <div role="img" aria-label="Brand logo" className="h-8 w-8 shrink-0 bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url("${logoPreviewUrl}")` }} />}
               {brandKit.brandName.trim() ? brandKit.brandName.trim().slice(0, 18) : "BRAND"}
             </div>
             <div
