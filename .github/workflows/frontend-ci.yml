@@ -81,3 +81,6 @@ jobs:
 
       - name: Run Supabase Storage timeout tests
         run: npx playwright test e2e/storage-timeout-fetch.spec.ts --reporter=line
+
+      - name: Run upload finalization recovery tests
+        run: npx playwright test e2e/upload-storage-path.spec.ts --reporter=line

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createBrowserClient } from "@supabase/ssr";
 import { Loader2, UploadCloud, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { JobProcessingStatus } from "@/features/upload/job-processing-status";
 import { SourceUploadStatus } from "@/features/upload/source-upload-status";
 import { useProjects } from "@/features/projects/use-projects";
 import { createStorageTimeoutFetch } from "@/lib/supabase/storage-timeout-fetch";
+import { shouldRetryUploadFinalize } from "@/lib/upload-storage-path";
 
 type JobState = "idle" | "uploading" | "queued" | "processing" | "completed" | "failed";
 
@@ -35,6 +36,7 @@ const POLL_REQUEST_TIMEOUT_MS = 20_000;
 const POLL_MAX_DURATION_MS = 105 * 60 * 1_000;
 const LAST_JOB_SESSION_KEY = "clipforge:last-job-id";
 const LAST_JOB_REQUEST_KEY = "clipforge:last-job-request";
+const PENDING_SOURCE_UPLOAD_KEY = "clipforge:pending-source-upload";
 const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 async function submitJobSafely(clientJobId: string, requestBody: Record<string, unknown>) {
@@ -67,6 +69,50 @@ async function submitJobSafely(clientJobId: string, requestBody: Record<string, 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : `Could not submit clipping job (HTTP ${response.status}).`);
   return { ...payload, jobId: payload.jobId || clientJobId };
+}
+
+const FINALIZE_REQUEST_TIMEOUT_MS = 30_000;
+const FINALIZE_RETRY_DELAY_MS = 500;
+
+async function finalizeSourceUpload(projectId: string, storagePath: string) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), FINALIZE_REQUEST_TIMEOUT_MS);
+    let response: Response;
+
+    try {
+      response = await fetch("/api/upload/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, storagePath }),
+        signal: controller.signal,
+      });
+    } catch {
+      window.clearTimeout(timeout);
+      if (attempt === 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, FINALIZE_RETRY_DELAY_MS));
+        continue;
+      }
+      throw new Error("The source is uploaded, but project attachment is still pending. Reload this page to retry safely.");
+    } finally {
+      window.clearTimeout(timeout);
+    }
+
+    const payload = await response.json().catch(() => ({}));
+    const code = typeof payload.code === "string" ? payload.code : undefined;
+    if (response.ok) return payload;
+
+    if (attempt === 0 && shouldRetryUploadFinalize(response.status, code)) {
+      await new Promise((resolve) => window.setTimeout(resolve, FINALIZE_RETRY_DELAY_MS));
+      continue;
+    }
+
+    throw new Error(typeof payload.error === "string"
+      ? payload.error
+      : "The source is uploaded, but could not be attached to the project.");
+  }
+
+  throw new Error("The source is uploaded, but project attachment is still pending. Reload this page to retry safely.");
 }
 
 export function UploadWorkflow() {
@@ -104,6 +150,94 @@ export function UploadWorkflow() {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     { global: { fetch: createStorageTimeoutFetch() } },
   ), []);
+
+  const uploadSignedStorageObject = async (
+    bucket: string,
+    storagePath: string,
+    uploadToken: string,
+    uploadFile: File,
+  ) => {
+    const { error: uploadError } = await supabase.storage
+      .from(bucket)
+      .uploadToSignedUrl(storagePath, uploadToken, uploadFile, {
+        contentType: uploadFile.type,
+        upsert: false,
+      });
+
+    if (!uploadError) return;
+
+    // The upload request may time out after Storage has committed the object.
+    // Probe the exact private path before reporting failure; never replay the
+    // same signed upload request blindly.
+    const { data: verified, error: verificationError } = await supabase.storage
+      .from(bucket)
+      .createSignedUrl(storagePath, 60);
+
+    if (!verificationError && verified?.signedUrl) return;
+    throw new Error("Storage could not confirm the upload. Start a new upload; the previous attempt was not replayed.");
+  };
+
+  const pendingUploadRecoveryStarted = useRef(false);
+
+  useEffect(() => {
+    if (loadingProjects || pendingUploadRecoveryStarted.current) return;
+    const raw = window.sessionStorage.getItem(PENDING_SOURCE_UPLOAD_KEY);
+    if (!raw) return;
+
+    let pendingValue: unknown;
+    try {
+      pendingValue = JSON.parse(raw);
+    } catch {
+      window.sessionStorage.removeItem(PENDING_SOURCE_UPLOAD_KEY);
+      setError("A previous upload recovery record was invalid and has been cleared.");
+      return;
+    }
+
+    if (!pendingValue || typeof pendingValue !== "object") {
+      window.sessionStorage.removeItem(PENDING_SOURCE_UPLOAD_KEY);
+      setError("A previous upload recovery record was invalid and has been cleared.");
+      return;
+    }
+    const pending = pendingValue as { projectId?: unknown; storagePath?: unknown };
+    const pendingProjectId = typeof pending.projectId === "string" ? pending.projectId.trim() : "";
+    const pendingStoragePath = typeof pending.storagePath === "string" ? pending.storagePath.trim() : "";
+    if (!pendingProjectId || !pendingStoragePath) {
+      window.sessionStorage.removeItem(PENDING_SOURCE_UPLOAD_KEY);
+      setError("A previous upload recovery record was invalid and has been cleared.");
+      return;
+    }
+    if (!projects.some((item) => item.id === pendingProjectId)) {
+      window.sessionStorage.removeItem(PENDING_SOURCE_UPLOAD_KEY);
+      setError("The project associated with a previous source upload is no longer available. The pending recovery record was cleared.");
+      return;
+    }
+
+    pendingUploadRecoveryStarted.current = true;
+    setProjectId(pendingProjectId);
+    setBusy(true);
+    setJob({ status: "uploading", progress: 100, stage: "Recovering source upload attachment" });
+    let active = true;
+
+    void finalizeSourceUpload(pendingProjectId, pendingStoragePath)
+      .then(() => {
+        window.sessionStorage.removeItem(PENDING_SOURCE_UPLOAD_KEY);
+        if (active) {
+          setError(null);
+          setJob({ status: "queued", progress: 0, stage: "Previous source upload recovered. Ready to start clipping." });
+        }
+      })
+      .catch((recoveryError) => {
+        if (active) {
+          setError(recoveryError instanceof Error ? recoveryError.message : "Could not recover the previous source upload.");
+          setJob({ status: "failed", progress: 100, stage: "Source attachment pending" });
+        }
+      })
+      .finally(() => {
+        if (active) setBusy(false);
+      });
+
+    return () => { active = false; };
+  }, [loadingProjects, projects, setProjectId]);
 
   useEffect(() => {
     const savedJobId = window.sessionStorage.getItem(LAST_JOB_SESSION_KEY);
@@ -277,13 +411,7 @@ export function UploadWorkflow() {
       });
       const initPayload = await initResponse.json();
       if (!initResponse.ok) throw new Error(initPayload.error || "Could not initialize B-roll upload.");
-      const { error: uploadError } = await supabase.storage
-        .from(initPayload.bucket)
-        .uploadToSignedUrl(initPayload.storagePath, initPayload.uploadToken, brollFile, {
-          contentType: brollFile.type,
-          upsert: false,
-        });
-      if (uploadError) throw uploadError;
+      await uploadSignedStorageObject(initPayload.bucket, initPayload.storagePath, initPayload.uploadToken, brollFile);
       assets.push({ storagePath: initPayload.storagePath, keywords });
     }
     return assets;
@@ -377,22 +505,15 @@ export function UploadWorkflow() {
       if (!initResponse.ok) throw new Error(initPayload.error || "Could not initialize upload.");
 
       setJob({ status: "uploading", progress: 5, stage: "Uploading directly to private Supabase Storage" });
-      const { error: uploadError } = await supabase.storage
-        .from(initPayload.bucket)
-        .uploadToSignedUrl(initPayload.storagePath, initPayload.uploadToken, file, {
-          contentType: file.type,
-          upsert: false,
-        });
-      if (uploadError) throw uploadError;
+      await uploadSignedStorageObject(initPayload.bucket, initPayload.storagePath, initPayload.uploadToken, file);
       setUploadProgress(100);
-
-      const completeResponse = await fetch("/api/upload/complete", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId: projectId.trim(), storagePath: initPayload.storagePath }),
-      });
-      const completePayload = await completeResponse.json();
-      if (!completeResponse.ok) throw new Error(completePayload.error || "Could not finalize video upload.");
+      window.sessionStorage.setItem(PENDING_SOURCE_UPLOAD_KEY, JSON.stringify({
+        projectId: projectId.trim(),
+        storagePath: initPayload.storagePath,
+      }));
+      setJob({ status: "uploading", progress: 100, stage: "Confirming uploaded source and attaching it to the project" });
+      await finalizeSourceUpload(projectId.trim(), initPayload.storagePath);
+      window.sessionStorage.removeItem(PENDING_SOURCE_UPLOAD_KEY);
 
       setJob({ status: "queued", progress: 0, stage: "Submitting to Ava2lon Studio" });
       const uploadedBrollAssets = await uploadBrollAssets();
