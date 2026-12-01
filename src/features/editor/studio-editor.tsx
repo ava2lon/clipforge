@@ -10,6 +10,7 @@ import type { ClipEditDraft, EditState, SavedEdit, StudioManifest, StudioManifes
 import { parseStudioManifest, toClipEditPayload } from "./adapters/clip-edit-adapter";
 import { useEditRenderStatus } from "./hooks/use-edit-render-status";
 import { useEditorBrandDefaults } from "@/features/brand-kit/use-editor-brand-defaults";
+import { EXPORT_PRESETS, getExportPreset } from "./export-presets";
 
 function editDraftFingerprint(draft: ClipEditDraft): string {
   return JSON.stringify({
@@ -70,6 +71,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [savedDraftFingerprint, setSavedDraftFingerprint] = useState<string | null>(null);
   const [editState, setEditState] = useState<EditState | null>(null);
   const [brandDefaultsApplied, setBrandDefaultsApplied] = useState(false);
+  const [selectedExportPreset, setSelectedExportPreset] = useState<string>("tiktok");
   const { defaults: brandDefaults, loaded: brandDefaultsLoaded } = useEditorBrandDefaults();
   const videoRef = useRef<HTMLVideoElement>(null);
   const handleRenderStatus = useCallback((next: EditState) => setEditState(next), []);
@@ -124,7 +126,11 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         }
         setManifest(payload);
         const analysis = payload.analysis || {};
-        if (["9:16", "1:1", "16:9"].includes(String(analysis.aspect_ratio))) setAspectRatio(analysis.aspect_ratio as "9:16" | "1:1" | "16:9");
+        if (["9:16", "1:1", "16:9"].includes(String(analysis.aspect_ratio))) {
+          const ratio = analysis.aspect_ratio as "9:16" | "1:1" | "16:9";
+          setAspectRatio(ratio);
+          setSelectedExportPreset(EXPORT_PRESETS.find((preset) => preset.aspectRatio === ratio)?.id ?? "custom");
+        }
         if (["karaoke", "bold", "minimal"].includes(String(analysis.caption_style))) setCaptionStyle(analysis.caption_style as "karaoke" | "bold" | "minimal");
         if (["top", "center", "bottom"].includes(String(analysis.caption_position))) setCaptionPosition(analysis.caption_position as "top" | "center" | "bottom");
       })
@@ -588,8 +594,36 @@ export function StudioEditor({ jobId }: { jobId: string }) {
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-3">
             <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-white">Output settings</h2><Button type="button" size="sm" variant="ghost" className="xl:hidden" onClick={() => setMobilePanel(null)}>Close</Button></div>
             <div className="space-y-3">
+              <label className="block space-y-1 text-xs text-neutral-400">Platform export preset
+                <select
+                  value={selectedExportPreset}
+                  onChange={(event) => {
+                    const presetId = event.target.value;
+                    setSelectedExportPreset(presetId);
+                    const preset = getExportPreset(presetId);
+                    if (preset) setAspectRatio(preset.aspectRatio);
+                  }}
+                  className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"
+                >
+                  <option value="custom">Custom aspect ratio</option>
+                  {EXPORT_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>{preset.label} · {preset.width} × {preset.height}</option>
+                  ))}
+                </select>
+                {getExportPreset(selectedExportPreset) && (
+                  <span className="block text-[10px] leading-relaxed text-neutral-500">
+                    {getExportPreset(selectedExportPreset)?.guidance}
+                  </span>
+                )}
+                <span className="block text-[10px] leading-relaxed text-amber-300/80">
+                  Presets set frame shape and current renderer dimensions only. Codec, frame rate, bitrate, duration and upload compliance are not validated.
+                </span>
+              </label>
               <label className="block space-y-1 text-xs text-neutral-400">Aspect ratio
-                <select value={aspectRatio} onChange={(event) => setAspectRatio(event.target.value as typeof aspectRatio)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="9:16">9:16 vertical</option><option value="1:1">1:1 square</option><option value="16:9">16:9 landscape</option></select>
+                <select value={aspectRatio} onChange={(event) => {
+                  setAspectRatio(event.target.value as typeof aspectRatio);
+                  setSelectedExportPreset("custom");
+                }} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="9:16">9:16 vertical</option><option value="1:1">1:1 square</option><option value="16:9">16:9 landscape</option></select>
               </label>
               <label className="block space-y-1 text-xs text-neutral-400">Brand template
                 <select value={brandTemplate} onChange={(event) => setBrandTemplate(event.target.value as typeof brandTemplate)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="classic">Classic · yellow</option><option value="creator">Creator · cyan</option><option value="clean">Clean · white</option><option value="neon">Neon · pink</option></select>
