@@ -41,7 +41,7 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
   const route = path
     .split("?")[0]
     .replace(/[0-9a-f-]{32,}/gi, ":id")
-    .replace(/clip-\\d{2}\\.mp4/gi, ":clip");
+    .replace(/clip-\d{2}\.mp4/gi, ":clip");
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const controller = new AbortController();
