@@ -39,7 +39,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   }
 
   try {
-    const upstream = await getStudioClip(job.worker_node_id, filename, request.headers.get("range") || undefined);
+    const upstream = await getStudioClip(job.worker_node_id, filename, request.headers.get("range") || undefined, request.signal);
     const headers = new Headers({
       "Content-Type": "video/mp4",
       "Cache-Control": "private, no-store",
@@ -52,9 +52,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     }
     return new NextResponse(upstream.body, { status: upstream.status, headers });
   } catch (error) {
-    console.error("Studio clip retrieval failed:", error);
+    console.error("Studio clip retrieval failed.");
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not retrieve this clip." },
+      { error: "Could not retrieve this clip. Please retry." },
       { status: 502, headers: { "Cache-Control": "no-store" } },
     );
   }
