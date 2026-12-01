@@ -180,14 +180,17 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
       return await response.json() as T;
     } catch (error) {
       const callerAborted = callerSignal?.aborted === true;
-      const timedOutByRequest = timedOut || (error instanceof Error && error.name === "TimeoutError");
-      const timedOut = !callerAborted && (timedOutByRequest || (error instanceof Error && error.name === "AbortError"));
-      const retryableNetworkFailure = !callerAborted && !(error instanceof Error) || (!callerAborted && (error instanceof Error && (error.name === "TypeError" || timedOut)));
+      const requestTimedOut = !callerAborted && (
+        timedOut || (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError"))
+      );
+      const retryableNetworkFailure = !callerAborted && (
+        !(error instanceof Error) || error.name === "TypeError" || requestTimedOut
+      );
       if (attempt < maxAttempts && method === "GET" && retryableNetworkFailure) {
         const delayMs = getStudioRetryDelayMs(null, attempt);
         logServerEvent("warn", "studio.upstream_retry", {
           requestId, method, route, attempt, durationMs: Date.now() - startedAt,
-          delayMs, reason: timedOut ? "timeout" : "network_error",
+          delayMs, reason: requestTimedOut ? "timeout" : "network_error",
         });
         try {
           await waitForStudioRetry(delayMs, callerSignal);
@@ -204,11 +207,11 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
       logServerEvent(callerAborted ? "info" : "error", callerAborted ? "studio.upstream_request_cancelled" : "studio.upstream_request_failed", {
         requestId, method, route, status: lastStatus, attempt,
         durationMs: Date.now() - startedAt,
-        reason: callerAborted ? "client_abort" : timedOut ? "timeout" : lastStatus ? "http_status" : "network_or_response_error",
+        reason: callerAborted ? "client_abort" : requestTimedOut ? "timeout" : lastStatus ? "http_status" : "network_or_response_error",
         error: callerAborted ? undefined : error,
       });
       if (callerAborted) throw new DOMException("Client disconnected.", "AbortError");
-      if (timedOut) {
+      if (requestTimedOut) {
         throw new Error(`Ava2lon Studio request timed out after ${requestTimeoutMs}ms.`);
       }
       throw error;
