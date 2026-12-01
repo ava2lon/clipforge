@@ -192,6 +192,10 @@ export interface StudioClipEditSettings {
   transition: "none" | "fade";
   transition_duration: number;
   brand_template: "classic" | "creator" | "clean" | "neon";
+  brand_primary_color?: string;
+  brand_accent_color?: string;
+  brand_font_family?: "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
+  brand_logo_url?: string;
 }
 
 export interface StudioClipEditStatus {
