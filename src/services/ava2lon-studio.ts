@@ -1,4 +1,5 @@
 import "server-only";
+import { getStudioRetryDelayMs, shouldRetryStudioRequest } from "@/services/studio-request-policy";
 
 export interface StudioJobSubmission {
   job_id: string;
@@ -32,47 +33,88 @@ function studioConfig() {
   return { baseUrl, apiKey };
 }
 
-async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs = 120_000): Promise<T> {
+async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
   const { baseUrl, apiKey } = studioConfig();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const method = (init.method || "GET").toUpperCase();
+  const requestTimeoutMs = timeoutMs ?? (method === "GET" ? 30_000 : 120_000);
+  const maxAttempts = method === "GET" ? 3 : 1;
+  const route = path
+    .split("?")[0]
+    .replace(/[0-9a-f-]{32,}/gi, ":id")
+    .replace(/clip-\d{2}\.mp4/gi, ":clip");
 
-  try {
-    const headers = new Headers(init.headers);
-    headers.set("Accept", "application/json");
-    headers.set("X-API-Key", apiKey);
-    if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
-      headers.set("Content-Type", "application/json");
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
+
+    try {
+      const headers = new Headers(init.headers);
+      headers.set("Accept", "application/json");
+      headers.set("X-API-Key", apiKey);
+      if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+
+      const response = await fetch(`${baseUrl}${path}`, {
+        ...init,
+        headers,
+        signal: controller.signal,
+        cache: "no-store",
+        redirect: "error",
+      });
+
+      if (!response.ok) {
+        if (attempt < maxAttempts && shouldRetryStudioRequest(method, response.status)) {
+          const delayMs = getStudioRetryDelayMs(response.headers.get("retry-after"), attempt);
+          console.warn("[studio-api]", JSON.stringify({
+            event: "upstream_retry",
+            method,
+            route,
+            status: response.status,
+            attempt,
+            delay_ms: delayMs,
+          }));
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          continue;
+        }
+
+        const contentType = response.headers.get("content-type") || "";
+        const detail = contentType.includes("application/json")
+          ? await response.json().catch(() => ({}))
+          : { message: (await response.text().catch(() => "")).slice(0, 500) };
+        const message = typeof detail === "object" && detail !== null
+          ? ("detail" in detail ? String(detail.detail) : "message" in detail ? String(detail.message) : JSON.stringify(detail))
+          : String(detail);
+        throw new Error(`Ava2lon Studio returned HTTP ${response.status}: ${message}`);
+      }
+
+      return await response.json() as T;
+    } catch (error) {
+      const timedOut = error instanceof Error && error.name === "AbortError";
+      const retryableNetworkFailure = !(error instanceof Error) || error.name === "TypeError" || timedOut;
+      if (attempt < maxAttempts && method === "GET" && retryableNetworkFailure) {
+        const delayMs = getStudioRetryDelayMs(null, attempt);
+        console.warn("[studio-api]", JSON.stringify({
+          event: "upstream_retry",
+          method,
+          route,
+          reason: timedOut ? "timeout" : "network_error",
+          attempt,
+          delay_ms: delayMs,
+        }));
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      if (timedOut) {
+        throw new Error(`Ava2lon Studio request timed out after ${requestTimeoutMs}ms.`);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
     }
-
-    const response = await fetch(`${baseUrl}${path}`, {
-      ...init,
-      headers,
-      signal: controller.signal,
-      cache: "no-store",
-      redirect: "error",
-    });
-
-    if (!response.ok) {
-      const contentType = response.headers.get("content-type") || "";
-      const detail = contentType.includes("application/json")
-        ? await response.json().catch(() => ({}))
-        : { message: (await response.text().catch(() => "")).slice(0, 500) };
-      const message = typeof detail === "object" && detail !== null
-        ? ("detail" in detail ? String(detail.detail) : "message" in detail ? String(detail.message) : JSON.stringify(detail))
-        : String(detail);
-      throw new Error(`Ava2lon Studio returned HTTP ${response.status}: ${message}`);
-    }
-
-    return await response.json() as T;
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new Error(`Ava2lon Studio request timed out: ${path}`);
-    }
-    throw error;
-  } finally {
-    clearTimeout(timeout);
   }
+
+  throw new Error("Ava2lon Studio request failed after retry attempts.");
 }
 
 export interface BrollAssetSubmission { url: string; keywords: string[]; }
