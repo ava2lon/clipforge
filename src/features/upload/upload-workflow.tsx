@@ -184,19 +184,31 @@ export function UploadWorkflow() {
     const raw = window.sessionStorage.getItem(PENDING_SOURCE_UPLOAD_KEY);
     if (!raw) return;
 
-    let pending: { projectId?: string; storagePath?: string };
+    let pendingValue: unknown;
     try {
-      pending = JSON.parse(raw);
+      pendingValue = JSON.parse(raw);
     } catch {
       window.sessionStorage.removeItem(PENDING_SOURCE_UPLOAD_KEY);
       setError("A previous upload recovery record was invalid and has been cleared.");
       return;
     }
 
-    const pendingProjectId = pending.projectId?.trim() || "";
-    const pendingStoragePath = pending.storagePath?.trim() || "";
-    if (!pendingProjectId || !pendingStoragePath || !projects.some((item) => item.id === pendingProjectId)) {
-      setError("A previous source upload is waiting for its original project. Select that project or verify that it still exists.");
+    if (!pendingValue || typeof pendingValue !== "object") {
+      window.sessionStorage.removeItem(PENDING_SOURCE_UPLOAD_KEY);
+      setError("A previous upload recovery record was invalid and has been cleared.");
+      return;
+    }
+    const pending = pendingValue as { projectId?: unknown; storagePath?: unknown };
+    const pendingProjectId = typeof pending.projectId === "string" ? pending.projectId.trim() : "";
+    const pendingStoragePath = typeof pending.storagePath === "string" ? pending.storagePath.trim() : "";
+    if (!pendingProjectId || !pendingStoragePath) {
+      window.sessionStorage.removeItem(PENDING_SOURCE_UPLOAD_KEY);
+      setError("A previous upload recovery record was invalid and has been cleared.");
+      return;
+    }
+    if (!projects.some((item) => item.id === pendingProjectId)) {
+      window.sessionStorage.removeItem(PENDING_SOURCE_UPLOAD_KEY);
+      setError("The project associated with a previous source upload is no longer available. The pending recovery record was cleared.");
       return;
     }
 
