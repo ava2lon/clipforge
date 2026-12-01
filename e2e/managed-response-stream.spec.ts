@@ -32,8 +32,8 @@ test.describe("managed upstream binary response streams", () => {
     let cleaned = 0;
     let upstreamCancelled = false;
     const upstream = new Response(new ReadableStream<Uint8Array>({
-      pull() {
-        return new Promise(() => undefined);
+      start(streamController) {
+        streamController.enqueue(new Uint8Array([1]));
       },
       cancel() {
         upstreamCancelled = true;
@@ -45,9 +45,8 @@ test.describe("managed upstream binary response streams", () => {
       cleanup: () => { cleaned += 1; },
     });
     const reader = proxied.body!.getReader();
-    const pendingRead = reader.read();
+    await reader.read();
     await reader.cancel("downstream disconnected");
-    await pendingRead.catch(() => undefined);
 
     expect(controller.signal.aborted).toBe(true);
     expect(upstreamCancelled).toBe(true);
