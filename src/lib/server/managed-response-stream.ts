@@ -1,6 +1,7 @@
 export interface ManagedResponseOptions {
   controller: AbortController;
   cleanup: () => void;
+  onError?: (error: unknown) => void;
 }
 
 /**
@@ -38,6 +39,7 @@ export function manageResponseStream(
         }
         streamController.enqueue(result.value);
       } catch (error) {
+        options.onError?.(error);
         streamController.error(error);
         finish();
       }
