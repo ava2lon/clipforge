@@ -29,7 +29,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
     let artifactPath = saved?.artifact_path || null;
     let persistenceWarning: string | null = savedError
-      ? "The durable edit-storage migration is not available yet; download this render before backend retention expires."
+      ? "Durable editor metadata could not be read from Supabase; download this render before backend retention expires."
       : null;
     if (!savedError && status.state === "COMPLETED" && !artifactPath) {
       try {
