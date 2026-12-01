@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
       storagePath,
       uploadToken: upload.token,
       bucket: SOURCE_BUCKET,
-      expiresInSeconds: 600,
+      expiresInSeconds: 7200,
       expectedSize: fileSize,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
