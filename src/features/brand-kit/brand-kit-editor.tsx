@@ -9,12 +9,14 @@ import { Label } from "@/components/ui/label";
 
 type CaptionStyle = "Karaoke" | "Bold" | "Minimal";
 type CaptionPosition = "Top" | "Center" | "Bottom";
+type BrandFont = "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
+const BRAND_FONTS: readonly BrandFont[] = ["Arial", "Inter", "Georgia", "Verdana", "Impact"];
 type BrandKit = {
   brandName: string;
   logoUrl: string;
   primaryColor: string;
   accentColor: string;
-  fontFamily: string;
+  fontFamily: BrandFont;
   captionStyle: CaptionStyle;
   captionPosition: CaptionPosition;
 };
@@ -37,20 +39,10 @@ function normalizeBrandKit(value: unknown): BrandKit {
     logoUrl: typeof source.logoUrl === "string" ? source.logoUrl.slice(0, 2048) : "",
     primaryColor: typeof source.primaryColor === "string" && /^#[0-9a-fA-F]{6}$/.test(source.primaryColor) ? source.primaryColor : DEFAULT_BRAND_KIT.primaryColor,
     accentColor: typeof source.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(source.accentColor) ? source.accentColor : DEFAULT_BRAND_KIT.accentColor,
-    fontFamily: typeof source.fontFamily === "string" ? source.fontFamily.slice(0, 100) : "Inter",
+    fontFamily: BRAND_FONTS.includes(source.fontFamily as BrandFont) ? source.fontFamily as BrandFont : DEFAULT_BRAND_KIT.fontFamily,
     captionStyle: source.captionStyle === "Bold" || source.captionStyle === "Minimal" ? source.captionStyle : "Karaoke",
     captionPosition: source.captionPosition === "Top" || source.captionPosition === "Center" ? source.captionPosition : "Bottom",
   };
-}
-
-function isHttpsUrl(value: string): boolean {
-  if (!value) return true;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "https:" && !parsed.username && !parsed.password;
-  } catch {
-    return false;
-  }
 }
 
 export function BrandKitEditor() {
@@ -91,10 +83,7 @@ export function BrandKitEditor() {
     if (!/^#[0-9a-fA-F]{6}$/.test(brandKit.primaryColor) || !/^#[0-9a-fA-F]{6}$/.test(brandKit.accentColor)) {
       return setError("Brand colors must be valid six-digit HEX values.");
     }
-    if (!isHttpsUrl(brandKit.logoUrl)) return setError("Logo URL must be a valid HTTPS URL without embedded credentials.");
-    if (!brandKit.fontFamily.trim() || brandKit.fontFamily.length > 100) {
-      return setError("Enter a font family name up to 100 characters.");
-    }
+    if (!BRAND_FONTS.includes(brandKit.fontFamily)) return setError("Choose a supported font family.");
 
     setSaving(true);
     setError(null);
@@ -136,9 +125,11 @@ export function BrandKitEditor() {
                 <Input id="brand-name" maxLength={80} value={brandKit.brandName} onChange={(event) => update("brandName", event.target.value)} placeholder="Your brand or channel name" />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="brand-logo">Logo URL</Label>
-                <Input id="brand-logo" type="url" maxLength={2048} value={brandKit.logoUrl} onChange={(event) => update("logoUrl", event.target.value)} placeholder="https://cdn.example.com/logo.png" />
-                <p className="text-[11px] text-neutral-500">HTTPS image URL only. Direct file uploads will be added when the dedicated private Brand Kit storage bucket is provisioned.</p>
+                <Label htmlFor="brand-logo">Logo asset</Label>
+                <Input id="brand-logo" value="Logo uploads unavailable" disabled aria-describedby="brand-logo-help" />
+                <p id="brand-logo-help" className="text-[11px] text-neutral-500">
+                  Logo upload and rendering will be enabled after private, account-scoped asset storage is provisioned. Existing remote logo URLs are retained as legacy metadata but are not fetched or rendered.
+                </p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="grid gap-2">
@@ -157,9 +148,11 @@ export function BrandKitEditor() {
                 </div>
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="font-family">Licensed font preference</Label>
-                <Input id="font-family" maxLength={100} value={brandKit.fontFamily} onChange={(event) => update("fontFamily", event.target.value)} placeholder="Inter" />
-                <p className="text-[11px] text-neutral-500">Store a font family you have rights to use. Font files are not uploaded or distributed by this setting.</p>
+                <Label htmlFor="font-family">Renderer-supported font</Label>
+                <select id="font-family" value={brandKit.fontFamily} onChange={(event) => update("fontFamily", event.target.value as BrandFont)} className="h-10 rounded-md border border-neutral-800 bg-neutral-950 px-3 text-sm text-neutral-200">
+                  {BRAND_FONTS.map((font) => <option key={font} value={font}>{font}</option>)}
+                </select>
+                <p className="text-[11px] text-neutral-500">Only fonts supported by the current renderer are selectable. Custom font uploads are not available.</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="grid gap-2">
@@ -190,10 +183,9 @@ export function BrandKitEditor() {
         </CardHeader>
         <CardContent>
           <div className="relative flex aspect-[9/16] max-h-[560px] items-center justify-center overflow-hidden rounded-xl border border-neutral-800" style={{ backgroundColor: brandKit.primaryColor }}>
-            {brandKit.logoUrl && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={brandKit.logoUrl} alt={(brandKit.brandName || "Brand") + " logo"} className="absolute left-4 top-4 max-h-12 max-w-[45%] object-contain" />
-            )}
+            <div className="absolute left-4 top-4 flex h-12 max-w-[45%] items-center justify-center rounded border border-white/20 bg-black/20 px-3 text-xs font-bold text-white/80">
+              {brandKit.brandName.trim() ? brandKit.brandName.trim().slice(0, 18) : "BRAND"}
+            </div>
             <div
               className={"absolute left-4 right-4 text-center font-bold " + (brandKit.captionPosition === "Top" ? "top-1/4" : brandKit.captionPosition === "Center" ? "top-1/2 -translate-y-1/2" : "bottom-1/4")}
               style={{ color: brandKit.accentColor, fontFamily: brandKit.fontFamily }}
