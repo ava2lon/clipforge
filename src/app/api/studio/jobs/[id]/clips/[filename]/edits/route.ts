@@ -75,7 +75,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({
       ...result,
       persistenceWarning: persistError
-        ? "The durable edit-storage migration is not applied yet. This edit will remain in temporary Studio storage until it is applied."
+        ? "Edit metadata could not be saved to Supabase. This edit is in temporary Studio storage; download the render before backend retention expires."
         : null,
     }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
