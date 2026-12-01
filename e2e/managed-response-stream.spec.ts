@@ -56,6 +56,7 @@ test.describe("managed upstream binary response streams", () => {
   test("cleans up after an upstream stream error", async () => {
     const controller = new AbortController();
     let cleaned = 0;
+    let reportedError: unknown;
     const upstream = new Response(new ReadableStream<Uint8Array>({
       pull(streamController) {
         streamController.error(new Error("upstream stream failed"));
@@ -65,9 +66,11 @@ test.describe("managed upstream binary response streams", () => {
     const proxied = manageResponseStream(upstream, {
       controller,
       cleanup: () => { cleaned += 1; },
+      onError: (error) => { reportedError = error; },
     });
 
     await expect(proxied.arrayBuffer()).rejects.toThrow("upstream stream failed");
+    expect(reportedError).toBeInstanceOf(Error);
     expect(cleaned).toBe(1);
   });
 });
