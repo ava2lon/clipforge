@@ -6,6 +6,9 @@ import { createBrowserClient } from "@supabase/ssr";
 export type EditorBrandDefaults = {
   captionStyle: "karaoke" | "bold" | "minimal";
   captionPosition: "top" | "center" | "bottom";
+  primaryColor: string;
+  accentColor: string;
+  fontFamily: "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
 };
 
 export function useEditorBrandDefaults() {
@@ -31,7 +34,14 @@ export function useEditorBrandDefaults() {
         const value = saved as Record<string, unknown>;
         const captionStyle = value.captionStyle;
         const captionPosition = value.captionPosition;
+        const safeHex = (input: unknown, fallback: string) => typeof input === "string" && /^#[0-9a-fA-F]{6}$/.test(input) ? input : fallback;
+        const allowedFonts = ["Arial", "Inter", "Georgia", "Verdana", "Impact"] as const;
+        const fontFamily = allowedFonts.includes(value.fontFamily as typeof allowedFonts[number])
+          ? value.fontFamily as EditorBrandDefaults["fontFamily"] : "Arial";
         setDefaults({
+          primaryColor: safeHex(value.primaryColor, "#080b12"),
+          accentColor: safeHex(value.accentColor, "#FDE047"),
+          fontFamily,
           captionStyle: captionStyle === "Bold" || captionStyle === "Minimal"
             ? captionStyle.toLowerCase() as EditorBrandDefaults["captionStyle"]
             : "karaoke",
