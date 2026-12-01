@@ -6,7 +6,7 @@ on:
       base_url:
         description: ClipForge deployment to test
         required: true
-        default: https://clipforge-seven-tau.vercel.app
+        default: https://clipforge-ai-ava2lon.vercel.app
         type: string
       source_url:
         description: Public MP4/MOV source video (must be under 50 MB)
