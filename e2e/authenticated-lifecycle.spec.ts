@@ -41,9 +41,13 @@ test("authenticated upload → clipping → editor render → durable download",
     throw new Error(`E2E source video must be between 1 byte and 50 MB; got ${sourceStat.size} bytes.`);
   }
 
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email!);
-  await page.getByLabel("Password").fill(password!);
+  await page.goto("/login", { waitUntil: "domcontentloaded" });
+  const emailInput = page.locator("#email");
+  const passwordInput = page.locator("#password");
+  await expect(emailInput).toBeVisible({ timeout: 30_000 });
+  await expect(passwordInput).toBeVisible({ timeout: 30_000 });
+  await emailInput.fill(email!);
+  await passwordInput.fill(password!);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
 
   // The alert container is mounted even when empty. Only treat it as an
