@@ -34,7 +34,7 @@ with check (
   bucket_id = 'brand-assets'
   and (storage.foldername(name))[1] = (select auth.uid())::text
   and (storage.foldername(name))[2] = 'brand-kit'
-  and name ~ '^[0-9a-f-]{36}/brand-kit/[0-9a-f-]{36}\\.(png|jpg|webp)$'
+  and name ~ '^[0-9a-f-]{36}/brand-kit/[0-9a-f-]{36}[.](png|jpg|webp)$'
 );
 
 create policy "ClipForge brand assets owner update"
@@ -48,7 +48,7 @@ with check (
   bucket_id = 'brand-assets'
   and (storage.foldername(name))[1] = (select auth.uid())::text
   and (storage.foldername(name))[2] = 'brand-kit'
-  and name ~ '^[0-9a-f-]{36}/brand-kit/[0-9a-f-]{36}\\.(png|jpg|webp)$'
+  and name ~ '^[0-9a-f-]{36}/brand-kit/[0-9a-f-]{36}[.](png|jpg|webp)$'
 );
 
 create policy "ClipForge brand assets owner delete"
