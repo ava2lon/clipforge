@@ -42,7 +42,7 @@ function normalizeBrandKit(value: unknown): BrandKit {
   return {
     brandName: typeof source.brandName === "string" ? source.brandName.slice(0, 80) : "",
     // Legacy remote logoUrl values are deliberately ignored. Only private Storage paths are accepted.
-    logoPath: typeof source.logoPath === "string" && /^[0-9a-f-]{36}\\/brand-kit\\/[0-9a-f-]{36}\\.(png|jpg|webp)$/i.test(source.logoPath)
+    logoPath: typeof source.logoPath === "string" && /^[0-9a-f-]{36}[/]brand-kit[/][0-9a-f-]{36}[.](png|jpg|webp)$/i.test(source.logoPath)
       ? source.logoPath : null,
     primaryColor: typeof source.primaryColor === "string" && /^#[0-9a-fA-F]{6}$/.test(source.primaryColor) ? source.primaryColor : DEFAULT_BRAND_KIT.primaryColor,
     accentColor: typeof source.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(source.accentColor) ? source.accentColor : DEFAULT_BRAND_KIT.accentColor,
