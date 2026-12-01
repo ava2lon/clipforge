@@ -8,6 +8,7 @@ interface ServerEventContext {
   requestId?: string;
   status?: number;
   durationMs?: number;
+  delayMs?: number;
   attempt?: number;
   reason?: string;
   error?: unknown;
@@ -36,6 +37,7 @@ export function logServerEvent(
     ...(context.method ? { method: context.method.toUpperCase() } : {}),
     ...(Number.isInteger(context.status) ? { status: context.status } : {}),
     ...(Number.isFinite(context.durationMs) ? { duration_ms: Math.max(0, Math.round(context.durationMs!)) } : {}),
+    ...(Number.isFinite(context.delayMs) ? { delay_ms: Math.max(0, Math.round(context.delayMs!)) } : {}),
     ...(Number.isInteger(context.attempt) ? { attempt: context.attempt } : {}),
     ...(context.reason && /^[a-z_]{1,40}$/.test(context.reason) ? { reason: context.reason } : {}),
     ...(safeErrorName(context.error) ? { error_name: safeErrorName(context.error) } : {}),
