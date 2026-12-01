@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import type { ClipEditDraft, EditState, SavedEdit, StudioManifest, StudioManifestCaption, StudioManifestClip } from "./types";
 import { parseStudioManifest, toClipEditPayload } from "./adapters/clip-edit-adapter";
 import { useEditRenderStatus } from "./hooks/use-edit-render-status";
+import { useEditorBrandDefaults } from "@/features/brand-kit/use-editor-brand-defaults";
 
 function editDraftFingerprint(draft: ClipEditDraft): string {
   return JSON.stringify({
@@ -68,6 +69,8 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [renderSubmissionUncertain, setRenderSubmissionUncertain] = useState(false);
   const [savedDraftFingerprint, setSavedDraftFingerprint] = useState<string | null>(null);
   const [editState, setEditState] = useState<EditState | null>(null);
+  const [brandDefaultsApplied, setBrandDefaultsApplied] = useState(false);
+  const { defaults: brandDefaults, loaded: brandDefaultsLoaded } = useEditorBrandDefaults();
   const videoRef = useRef<HTMLVideoElement>(null);
   const handleRenderStatus = useCallback((next: EditState) => setEditState(next), []);
   const renderPollingError = useEditRenderStatus({ jobId, editState, onUpdate: handleRenderStatus });
@@ -150,6 +153,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setEditState(null);
     setRenderSubmissionUncertain(false);
     setSavedDraftFingerprint(null);
+    setBrandDefaultsApplied(false);
     setTransition("fade");
     setTransitionDuration(0.5);
     setPlaying(false);
@@ -167,7 +171,15 @@ export function StudioEditor({ jobId }: { jobId: string }) {
       .then((payload) => {
         if (!active) return;
         const saved = payload.edits.find((item) => item.clip_name === clip.name);
-        if (!saved) return;
+        if (!saved) {
+          if (brandDefaults) {
+            setCaptionStyle(brandDefaults.captionStyle);
+            setCaptionPosition(brandDefaults.captionPosition);
+          }
+          setBrandDefaultsApplied(true);
+          return;
+        }
+        setBrandDefaultsApplied(false);
         setTrimStart(saved.settings.trim_start);
         setTrimEnd(saved.settings.trim_end);
         setCaptions(saved.settings.captions || []);
@@ -194,7 +206,13 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         if (active) setError(cause instanceof Error ? cause.message : "Could not load saved editor versions.");
       });
     return () => { active = false; };
-  }, [clip?.name, jobId]);
+  }, [clip?.name, jobId, brandDefaults, brandDefaultsLoaded]);
+
+  useEffect(() => {
+    if (!brandDefaultsApplied) return;
+    setSavedDraftFingerprint(currentDraftFingerprint);
+    setBrandDefaultsApplied(false);
+  }, [brandDefaultsApplied, currentDraftFingerprint]);
 
   const seek = useCallback((time: number) => {
     const bounded = Math.max(0, Math.min(duration || clip?.duration || 0, time));
