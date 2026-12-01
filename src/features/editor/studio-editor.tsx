@@ -209,7 +209,9 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   }, [clip?.name, jobId, brandDefaults, brandDefaultsLoaded]);
 
   useEffect(() => {
-    if (brandDefaultsApplied) setSavedDraftFingerprint(currentDraftFingerprint);
+    if (!brandDefaultsApplied) return;
+    setSavedDraftFingerprint(currentDraftFingerprint);
+    setBrandDefaultsApplied(false);
   }, [brandDefaultsApplied, currentDraftFingerprint]);
 
   const seek = useCallback((time: number) => {
