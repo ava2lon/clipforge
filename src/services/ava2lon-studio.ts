@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { getStudioRetryDelayMs, shouldRetryStudioRequest } from "@/services/studio-request-policy";
+import { getStudioRetryDelayMs, shouldRetryStudioRequest, waitForStudioRetry } from "@/services/studio-request-policy";
 import { logServerEvent } from "@/lib/server/observability";
 import { manageResponseStream } from "@/lib/server/managed-response-stream";
 
@@ -113,6 +113,7 @@ function studioConfig() {
 }
 
 async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
+  const callerSignal = init.signal ?? undefined;
   const { baseUrl, apiKey } = studioConfig();
   const method = (init.method || "GET").toUpperCase();
   const requestTimeoutMs = timeoutMs ?? (method === "GET" ? 30_000 : 120_000);
@@ -126,9 +127,17 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
     .replace(/clip-\d{2}\.mp4/gi, ":clip");
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (callerSignal?.aborted) throw new DOMException("Client disconnected.", "AbortError");
     lastStatus = undefined;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
+    let timedOut = false;
+    const onCallerAbort = () => controller.abort(callerSignal?.reason);
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new DOMException("Studio request timed out.", "TimeoutError"));
+    }, requestTimeoutMs);
+    callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+    if (callerSignal?.aborted) onCallerAbort();
 
     try {
       const headers = new Headers(init.headers);
@@ -154,7 +163,7 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
             requestId, method, route, status: response.status, attempt,
             durationMs: Date.now() - startedAt, delayMs, reason: "http_status",
           });
-          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          await waitForStudioRetry(delayMs, callerSignal);
           continue;
         }
 
@@ -170,29 +179,42 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
 
       return await response.json() as T;
     } catch (error) {
-      const timedOut = error instanceof Error && error.name === "AbortError";
-      const retryableNetworkFailure = !(error instanceof Error) || error.name === "TypeError" || timedOut;
+      const callerAborted = callerSignal?.aborted === true;
+      const timedOutByRequest = timedOut || (error instanceof Error && error.name === "TimeoutError");
+      const timedOut = !callerAborted && (timedOutByRequest || (error instanceof Error && error.name === "AbortError"));
+      const retryableNetworkFailure = !callerAborted && !(error instanceof Error) || (!callerAborted && (error instanceof Error && (error.name === "TypeError" || timedOut)));
       if (attempt < maxAttempts && method === "GET" && retryableNetworkFailure) {
         const delayMs = getStudioRetryDelayMs(null, attempt);
         logServerEvent("warn", "studio.upstream_retry", {
           requestId, method, route, attempt, durationMs: Date.now() - startedAt,
           delayMs, reason: timedOut ? "timeout" : "network_error",
         });
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        try {
+          await waitForStudioRetry(delayMs, callerSignal);
+        } catch (waitError) {
+          if (!callerSignal?.aborted) throw waitError;
+          logServerEvent("info", "studio.upstream_request_cancelled", {
+            requestId, method, route, attempt, durationMs: Date.now() - startedAt,
+            reason: "client_abort",
+          });
+          throw new DOMException("Client disconnected.", "AbortError");
+        }
         continue;
       }
-      logServerEvent("error", "studio.upstream_request_failed", {
+      logServerEvent(callerAborted ? "info" : "error", callerAborted ? "studio.upstream_request_cancelled" : "studio.upstream_request_failed", {
         requestId, method, route, status: lastStatus, attempt,
         durationMs: Date.now() - startedAt,
-        reason: timedOut ? "timeout" : lastStatus ? "http_status" : "network_or_response_error",
-        error,
+        reason: callerAborted ? "client_abort" : timedOut ? "timeout" : lastStatus ? "http_status" : "network_or_response_error",
+        error: callerAborted ? undefined : error,
       });
+      if (callerAborted) throw new DOMException("Client disconnected.", "AbortError");
       if (timedOut) {
         throw new Error(`Ava2lon Studio request timed out after ${requestTimeoutMs}ms.`);
       }
       throw error;
     } finally {
       clearTimeout(timeout);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
     }
   }
 
@@ -220,13 +242,13 @@ export function submitAutoClipJob(
   });
 }
 
-export function getStudioJob(jobId: string): Promise<StudioJobStatus> {
-  return studioRequest<StudioJobStatus>(`/status/${encodeURIComponent(jobId)}`, { method: "GET" }, 30_000);
+export function getStudioJob(jobId: string, signal?: AbortSignal): Promise<StudioJobStatus> {
+  return studioRequest<StudioJobStatus>(`/status/${encodeURIComponent(jobId)}`, { method: "GET", signal }, 30_000);
 }
 
 export async function downloadStudioJob(jobId: string, signal?: AbortSignal): Promise<Response> {
   const { baseUrl, apiKey } = studioConfig();
-  const status = await getStudioJob(jobId);
+  const status = await getStudioJob(jobId, signal);
   if (status.state !== "COMPLETED") {
     throw new Error(`Studio job is not ready for download (state: ${status.state}).`);
   }
