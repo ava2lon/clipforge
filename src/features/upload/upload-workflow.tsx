@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { JobProcessingStatus } from "@/features/upload/job-processing-status";
 import { SourceUploadStatus } from "@/features/upload/source-upload-status";
 import { useProjects } from "@/features/projects/use-projects";
+import { createStorageTimeoutFetch } from "@/lib/supabase/storage-timeout-fetch";
 
 type JobState = "idle" | "uploading" | "queued" | "processing" | "completed" | "failed";
 
@@ -100,7 +101,8 @@ export function UploadWorkflow() {
 
   const supabase = useMemo(() => createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { global: { fetch: createStorageTimeoutFetch() } },
   ), []);
 
   useEffect(() => {
