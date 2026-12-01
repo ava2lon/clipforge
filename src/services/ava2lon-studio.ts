@@ -33,6 +33,14 @@ async function fetchStudioBinary(
     throw new DOMException("Client disconnected.", "AbortError");
   }
   callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+  if (callerSignal?.aborted) onCallerAbort();
+
+  let failureReported = false;
+  const reportFailure = (error: unknown) => {
+    if (failureReported) return;
+    failureReported = true;
+    reportFailure(error);
+  };
 
   try {
     const response = await fetch(`${baseUrl}${path}`, {
@@ -48,7 +56,7 @@ async function fetchStudioBinary(
       throw new Error(`Studio binary endpoint returned HTTP ${response.status}.`);
     }
 
-    return manageResponseStream(response, { controller, cleanup });
+    return manageResponseStream(response, { controller, cleanup, onError: reportFailure });
   } catch (error) {
     cleanup();
     logServerEvent("error", "studio.binary_transfer_failed", {
