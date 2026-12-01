@@ -11,8 +11,13 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   use: {
     baseURL: process.env.E2E_BASE_URL || "https://clipforge-seven-tau.vercel.app",
+    actionTimeout: 20_000,
+    navigationTimeout: 60_000,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    video: "retain-on-failure",
+    // The authenticated lifecycle can run for hours. A retained video grows
+    // linearly with test duration and can exceed GitHub's artifact size cap.
+    // Keep the failure screenshot and trace; they are sufficient for diagnosis.
+    video: "off",
   },
 });
