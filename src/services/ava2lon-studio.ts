@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { getStudioRetryDelayMs, shouldRetryStudioRequest } from "@/services/studio-request-policy";
 import { logServerEvent } from "@/lib/server/observability";
 
@@ -39,7 +40,7 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
   const method = (init.method || "GET").toUpperCase();
   const requestTimeoutMs = timeoutMs ?? (method === "GET" ? 30_000 : 120_000);
   const maxAttempts = method === "GET" ? 3 : 1;
-  const requestId = crypto.randomUUID();
+  const requestId = randomUUID();
   const startedAt = Date.now();
   let lastStatus: number | undefined;
   const route = path
@@ -48,6 +49,7 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
     .replace(/clip-\d{2}\.mp4/gi, ":clip");
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    lastStatus = undefined;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
 
@@ -73,7 +75,7 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
           const delayMs = getStudioRetryDelayMs(response.headers.get("retry-after"), attempt);
           logServerEvent("warn", "studio.upstream_retry", {
             requestId, method, route, status: response.status, attempt,
-            durationMs: Date.now() - startedAt, reason: "http_status",
+            durationMs: Date.now() - startedAt, delayMs, reason: "http_status",
           });
           await new Promise((resolve) => setTimeout(resolve, delayMs));
           continue;
@@ -97,7 +99,7 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
         const delayMs = getStudioRetryDelayMs(null, attempt);
         logServerEvent("warn", "studio.upstream_retry", {
           requestId, method, route, attempt, durationMs: Date.now() - startedAt,
-          reason: timedOut ? "timeout" : "network_error",
+          delayMs, reason: timedOut ? "timeout" : "network_error",
         });
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         continue;
