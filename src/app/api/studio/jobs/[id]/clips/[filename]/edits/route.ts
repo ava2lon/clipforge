@@ -38,7 +38,9 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     const persistedSettings = { ...settings };
     // Never accept a browser-supplied signed URL. Resolve the current user's saved private logo path server-side.
     delete workerSettings.brand_logo_url;
+    delete workerSettings.brand_logo_filename;
     delete persistedSettings.brand_logo_url;
+    delete persistedSettings.brand_logo_filename;
     const savedBrandKit = user.user_metadata?.clipforge_brand_kit;
     const logoPath = savedBrandKit && typeof savedBrandKit === "object"
       ? (savedBrandKit as Record<string, unknown>).logoPath
