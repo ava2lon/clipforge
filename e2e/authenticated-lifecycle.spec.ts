@@ -171,7 +171,7 @@ test("authenticated upload → clipping → editor render → durable download",
   // owned job instead of reserving quota or creating additional worker jobs.
   const [replayA, replayB] = await Promise.all([
     page.request.post("/api/studio/jobs", { data: originalRequest, timeout: 60_000, headers: bypassHeaders }),
-    page.request.post("/api/studio/jobs", { data: originalRequest, timeout: 60_000 }),
+    page.request.post("/api/studio/jobs", { data: originalRequest, timeout: 60_000, headers: bypassHeaders }),
   ]);
   const [replayedA, replayedB] = await Promise.all([replayA.json(), replayB.json()]);
   expect(replayA.status(), JSON.stringify(replayedA)).toBe(202);
