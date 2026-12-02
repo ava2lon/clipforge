@@ -158,6 +158,8 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
       if (!response.ok) {
         lastStatus = response.status;
         if (attempt < maxAttempts && shouldRetryStudioRequest(method, response.status)) {
+          // Release the retryable response before backoff so its body/socket is not held open.
+          await response.body?.cancel().catch(() => undefined);
           const delayMs = getStudioRetryDelayMs(response.headers.get("retry-after"), attempt);
           logServerEvent("warn", "studio.upstream_retry", {
             requestId, method, route, status: response.status, attempt,
