@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { getStudioRetryDelayMs, shouldRetryStudioRequest } from "../src/services/studio-request-policy";
+import { getStudioRetryDelayMs, shouldRetryStudioRequest, waitForStudioRetry } from "../src/services/studio-request-policy";
 
 test.describe("Studio API retry policy", () => {
   test("retries only safe GET requests for transient upstream statuses", () => {
@@ -27,5 +27,18 @@ test.describe("Studio API retry policy", () => {
     expect(getStudioRetryDelayMs("1", 1, now)).toBe(1_000);
     expect(getStudioRetryDelayMs("30", 1, now)).toBe(2_000);
     expect(getStudioRetryDelayMs("invalid", 1, now)).toBe(250);
+  });
+
+  test("aborts a pending retry delay when the client disconnects", async () => {
+    const controller = new AbortController();
+    const pending = waitForStudioRetry(5_000, controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  test("rejects immediately when the caller is already disconnected", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(waitForStudioRetry(1_000, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
   });
 });
