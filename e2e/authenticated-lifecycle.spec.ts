@@ -9,11 +9,12 @@ async function pollJson(
   url: string,
   isTerminal: (payload: Record<string, any>) => boolean,
   timeoutMs: number,
+  headers: Record<string, string> = {},
 ) {
   const deadline = Date.now() + timeoutMs;
   let lastPayload: Record<string, any> = {};
   while (Date.now() < deadline) {
-    const response = await request.get(url, { timeout: 60_000 });
+    const response = await request.get(url, { timeout: 60_000, headers });
     if (response.ok()) {
       lastPayload = await response.json();
       if (isTerminal(lastPayload)) return lastPayload;
@@ -31,6 +32,26 @@ test("authenticated upload → clipping → editor render → durable download",
   const email = process.env.E2E_TEST_EMAIL;
   const password = process.env.E2E_TEST_PASSWORD;
   const sourceFile = process.env.E2E_SOURCE_FILE || path.resolve("artifacts/test-source.mp4");
+  const baseURL = process.env.E2E_BASE_URL || "https://clipforge-ai-ava2lon.vercel.app";
+  const vercelBypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+  if (!vercelBypassSecret) {
+    throw new Error("Missing required workflow secret: VERCEL_AUTOMATION_BYPASS_SECRET");
+  }
+  const bypassHeaders = { "x-vercel-protection-bypass": vercelBypassSecret };
+  const applicationOrigin = new URL(baseURL).origin;
+
+  // Add the deployment-protection bypass only to requests for this app origin.
+  // Never forward the secret to Supabase, the video CDN, or other third parties.
+  await page.route("**/*", async (route) => {
+    const requestUrl = new URL(route.request().url());
+    if (requestUrl.origin !== applicationOrigin) {
+      await route.continue();
+      return;
+    }
+    await route.continue({
+      headers: { ...route.request().headers(), ...bypassHeaders },
+    });
+  });
 
   for (const [name, value] of Object.entries({ E2E_TEST_EMAIL: email, E2E_TEST_PASSWORD: password })) {
     if (!value) throw new Error(`Missing required workflow secret/environment value: ${name}`);
@@ -41,7 +62,7 @@ test("authenticated upload → clipping → editor render → durable download",
     throw new Error(`E2E source video must be between 1 byte and 50 MB; got ${sourceStat.size} bytes.`);
   }
 
-  await page.goto("/login", { waitUntil: "domcontentloaded" });
+  await page.goto(new URL("/login", baseURL).toString(), { waitUntil: "domcontentloaded" });
   const emailInput = page.locator("#email");
   const passwordInput = page.locator("#password");
   await expect(emailInput).toBeVisible({ timeout: 30_000 });
@@ -149,8 +170,8 @@ test("authenticated upload → clipping → editor render → durable download",
   // Replay the exact request twice. Both responses must resolve to the same
   // owned job instead of reserving quota or creating additional worker jobs.
   const [replayA, replayB] = await Promise.all([
-    page.request.post("/api/studio/jobs", { data: originalRequest, timeout: 60_000 }),
-    page.request.post("/api/studio/jobs", { data: originalRequest, timeout: 60_000 }),
+    page.request.post("/api/studio/jobs", { data: originalRequest, timeout: 60_000, headers: bypassHeaders }),
+    page.request.post("/api/studio/jobs", { data: originalRequest, timeout: 60_000, headers: bypassHeaders }),
   ]);
   const [replayedA, replayedB] = await Promise.all([replayA.json(), replayB.json()]);
   expect(replayA.status(), JSON.stringify(replayedA)).toBe(202);
@@ -171,11 +192,12 @@ test("authenticated upload → clipping → editor render → durable download",
     `/api/studio/jobs/${jobId}`,
     (payload) => ["completed", "failed"].includes(String(payload.status).toLowerCase()),
     110 * 60 * 1000,
+    bypassHeaders,
   );
   expect(job.status, JSON.stringify(job)).toBe("completed");
   expect(job.artifactPersisted, "The generated ZIP must be persisted in private Supabase Storage").toBe(true);
 
-  const manifestResponse = await page.request.get(`/api/studio/jobs/${jobId}/manifest`);
+  const manifestResponse = await page.request.get(`/api/studio/jobs/${jobId}/manifest`, { headers: bypassHeaders });
   const manifest = await manifestResponse.json();
   expect(manifestResponse.ok(), JSON.stringify(manifest)).toBeTruthy();
   expect(Array.isArray(manifest.clips)).toBe(true);
@@ -194,14 +216,14 @@ test("authenticated upload → clipping → editor render → durable download",
 
   const libraryPreview = await page.request.get(
     `/api/studio/jobs/${jobId}/clips/${encodeURIComponent(clip.name)}`,
-    { timeout: 120_000 },
+    { timeout: 120_000, headers: bypassHeaders },
   );
   expect([200, 206], `Library preview failed: HTTP ${libraryPreview.status()}`).toContain(libraryPreview.status());
   expect(libraryPreview.headers()["content-type"]).toContain("video/mp4");
 
   const libraryDownload = await page.request.get(
     `/api/studio/jobs/${jobId}/clips/${encodeURIComponent(clip.name)}?download=1`,
-    { timeout: 120_000 },
+    { timeout: 120_000, headers: bypassHeaders },
   );
   expect(libraryDownload.ok(), `Library download failed: HTTP ${libraryDownload.status()}`).toBeTruthy();
   expect(libraryDownload.headers()["content-disposition"]).toContain("attachment");
@@ -227,6 +249,7 @@ test("authenticated upload → clipping → editor render → durable download",
         brand_template: "classic",
       },
       timeout: 60_000,
+      headers: bypassHeaders,
     },
   );
   const saved = await saveResponse.json();
@@ -271,6 +294,7 @@ test("authenticated upload → clipping → editor render → durable download",
     `/api/studio/jobs/${jobId}/edits/${editId}`,
     (payload) => ["COMPLETED", "FAILED"].includes(String(payload.state).toUpperCase()),
     45 * 60 * 1000,
+    bypassHeaders,
   );
   expect(edit.state, JSON.stringify(edit)).toBe("COMPLETED");
   expect(edit.artifactPersisted, "Edited MP4 must be persisted in private Supabase Storage").toBe(true);
@@ -278,6 +302,7 @@ test("authenticated upload → clipping → editor render → durable download",
 
   const download = await page.request.get(`/api/studio/jobs/${jobId}/edits/${editId}/download`, {
     timeout: 120_000,
+    headers: bypassHeaders,
   });
   expect(download.ok(), `Edited download failed: HTTP ${download.status()}`).toBeTruthy();
   expect(download.headers()["content-type"]).toContain("video/mp4");

@@ -41,6 +41,7 @@ jobs:
       E2E_BASE_URL: ${{ inputs.base_url }}
       E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
       E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
       E2E_SOURCE_FILE: artifacts/test-source.mp4
     steps:
       - name: Checkout
@@ -51,6 +52,7 @@ jobs:
         run: |
           test -n "$E2E_TEST_EMAIL" || { echo "::error::Missing E2E_TEST_EMAIL repository secret"; exit 1; }
           test -n "$E2E_TEST_PASSWORD" || { echo "::error::Missing E2E_TEST_PASSWORD repository secret"; exit 1; }
+          test -n "$VERCEL_AUTOMATION_BYPASS_SECRET" || { echo "::error::Missing VERCEL_AUTOMATION_BYPASS_SECRET repository secret (Vercel Deployment Protection)"; exit 1; }
 
       - name: Download E2E source
         shell: bash
