@@ -84,3 +84,12 @@ jobs:
 
       - name: Run upload finalization recovery tests
         run: npx playwright test e2e/upload-storage-path.spec.ts --reporter=line
+
+  authenticated-studio-e2e:
+    name: Authenticated production media lifecycle
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/authenticated-studio-e2e.yml
+    with:
+      base_url: https://clipforge-ai-ava2lon.vercel.app
+      source_url: https://cdn.jsdelivr.net/gh/dlaneycreative-design/studio-open@main/biscuit/biscuit-from-stray-dog-to-superhero.mp4
+    secrets: inherit
