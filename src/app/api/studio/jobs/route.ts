@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { clientJobId?: string; projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }> };
+  let body: { clientJobId?: string; projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }>; targetDurationSeconds?: number; minClipSeconds?: number; maxClipSeconds?: number; maxClips?: number };
   try {
     body = await request.json();
   } catch {
@@ -54,6 +54,27 @@ export async function POST(request: NextRequest) {
   }
   if (clipPrompt && clipPrompt.length > 500) {
     return NextResponse.json({ error: "Clip discovery prompt must be 500 characters or fewer." }, { status: 400 });
+  }
+  const selectionFields = [
+    ["targetDurationSeconds", body.targetDurationSeconds],
+    ["minClipSeconds", body.minClipSeconds],
+    ["maxClipSeconds", body.maxClipSeconds],
+  ] as const;
+  for (const [fieldName, fieldValue] of selectionFields) {
+    if (fieldValue !== undefined && (typeof fieldValue !== "number" || !Number.isFinite(fieldValue) || fieldValue <= 0 || fieldValue > 600)) {
+      return NextResponse.json({ error: `${fieldName} must be between 0 and 600 seconds.` }, { status: 400 });
+    }
+  }
+  if (body.minClipSeconds !== undefined && body.maxClipSeconds !== undefined && body.minClipSeconds >= body.maxClipSeconds) {
+    return NextResponse.json({ error: "minClipSeconds must be less than maxClipSeconds." }, { status: 400 });
+  }
+  if (body.targetDurationSeconds !== undefined
+    && ((body.minClipSeconds !== undefined && body.targetDurationSeconds < body.minClipSeconds)
+      || (body.maxClipSeconds !== undefined && body.targetDurationSeconds > body.maxClipSeconds))) {
+    return NextResponse.json({ error: "targetDurationSeconds must be within min/max clip seconds." }, { status: 400 });
+  }
+  if (body.maxClips !== undefined && (!Number.isInteger(body.maxClips) || body.maxClips < 1 || body.maxClips > 20)) {
+    return NextResponse.json({ error: "maxClips must be between 1 and 20." }, { status: 400 });
   }
   if (!projectId) {
     return NextResponse.json({ error: "projectId is required." }, { status: 400 });
@@ -275,7 +296,7 @@ export async function POST(request: NextRequest) {
   let acceptedStudioJobId: string | null = null;
   try {
     const maxSourceDurationSeconds = reservedMinutes > 0 ? reservedMinutes * 60 : undefined;
-    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds, expectedStudioJobId);
+    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds, expectedStudioJobId, { targetDurationSeconds: body.targetDurationSeconds, minClipSeconds: body.minClipSeconds, maxClipSeconds: body.maxClipSeconds, maxClips: body.maxClips });
     studioAccepted = true;
     acceptedStudioJobId = studioJob.job_id;
 

@@ -240,11 +240,25 @@ export function submitAutoClipJob(
   brollAssets: BrollAssetSubmission[] = [],
   maxSourceDurationSeconds?: number,
   clientJobId?: string,
+  selection?: StudioClipSelection,
 ): Promise<StudioJobSubmission> {
   return studioRequest<StudioJobSubmission>("/clips", {
     method: "POST",
-    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio, caption_style: captionStyle, caption_position: captionPosition, audio_cleanup: audioCleanup, transition, transition_duration: transitionDuration, broll_assets: brollAssets, max_source_duration_seconds: maxSourceDurationSeconds, quota_managed: true, client_job_id: clientJobId }),
+    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio, caption_style: captionStyle, caption_position: captionPosition, audio_cleanup: audioCleanup, transition, transition_duration: transitionDuration, broll_assets: brollAssets, max_source_duration_seconds: maxSourceDurationSeconds, quota_managed: true, client_job_id: clientJobId, ...(selection?.targetDurationSeconds !== undefined ? { target_duration_seconds: selection.targetDurationSeconds } : {}), ...(selection?.minClipSeconds !== undefined ? { min_clip_seconds: selection.minClipSeconds } : {}), ...(selection?.maxClipSeconds !== undefined ? { max_clip_seconds: selection.maxClipSeconds } : {}), ...(selection?.maxClips !== undefined ? { max_clips: selection.maxClips } : {}) }),
   });
+}
+
+export interface StudioClipSelection {
+  targetDurationSeconds?: number;
+  minClipSeconds?: number;
+  maxClipSeconds?: number;
+  maxClips?: number;
+}
+
+export interface StudioScoreFactorDetail {
+  normalized: number;
+  weight: number;
+  contribution: number;
 }
 
 export function getStudioJob(jobId: string, signal?: AbortSignal): Promise<StudioJobStatus> {
@@ -292,6 +306,12 @@ export interface StudioManifestClip {
   captions: StudioManifestCaption[];
   score_factors?: Record<string, number>;
   score_reasons?: string[];
+  score_factor_details?: Record<string, StudioScoreFactorDetail>;
+  score_explanation?: string;
+  prompt_match?: number;
+  prompt_terms_matched?: string[];
+  prompt_intents?: string[];
+  prompt_explanation?: string[];
 }
 
 export interface StudioManifest {

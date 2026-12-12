@@ -57,6 +57,34 @@ test("manifest parser rejects responses with no valid clips", () => {
     .toThrow("The Studio manifest response is invalid.");
 });
 
+test("manifest parser keeps Phase 1 prompt and score-detail fields when valid", () => {
+  const manifest = parseStudioManifest({
+    job_id: "job-123",
+    source_duration_seconds: 60,
+    clips: [{
+      ...validClip,
+      prompt_match: 0.75,
+      prompt_terms_matched: ["dog", 42],
+      prompt_intents: ["funny"],
+      prompt_explanation: ["matched topic terms: dog"],
+      score_explanation: "Score 82/100; strongest signals: hook strength.",
+      score_factor_details: {
+        hook_strength: { normalized: 0.9, weight: 16, contribution: 14.4 },
+        bogus: { normalized: "high", weight: Number.NaN, contribution: 1 },
+      },
+    }],
+  });
+
+  expect(manifest.clips[0].prompt_match).toBe(0.75);
+  expect(manifest.clips[0].prompt_terms_matched).toEqual(["dog"]);
+  expect(manifest.clips[0].prompt_intents).toEqual(["funny"]);
+  expect(manifest.clips[0].prompt_explanation).toEqual(["matched topic terms: dog"]);
+  expect(manifest.clips[0].score_explanation).toContain("Score 82/100");
+  expect(manifest.clips[0].score_factor_details).toEqual({
+    hook_strength: { normalized: 0.9, weight: 16, contribution: 14.4 },
+  });
+});
+
 test("edit adapter maps the canonical draft to the existing API contract", () => {
   const payload = toClipEditPayload(validDraft, 8);
 

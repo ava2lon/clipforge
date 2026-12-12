@@ -488,6 +488,8 @@ export function StudioEditor({ jobId }: { jobId: string }) {
             <h2 className="mb-2 text-sm font-semibold text-white">Why this clip ranked</h2>
             {clip.score_factors ? <div className="space-y-2">{Object.entries(clip.score_factors).map(([name, score]) => <div key={name} className="flex items-center justify-between gap-3 text-xs"><span className="text-neutral-400">{name.replaceAll("_", " ")}</span><span className="font-mono text-neutral-200">{Number(score).toFixed(1)}</span></div>)}</div> : <p className="text-xs text-neutral-500">Scoring details are not available.</p>}
             {clip.score_reasons?.length ? <p className="mt-3 border-t border-neutral-800 pt-3 text-xs text-neutral-400">{clip.score_reasons.join(" · ")}</p> : null}
+            {(clip.prompt_match !== undefined || clip.prompt_explanation?.length) ? <div className="mt-3 border-t border-neutral-800 pt-3 text-xs text-neutral-400">{clip.prompt_match !== undefined ? <p className="tabular-nums text-emerald-300">Prompt match {Math.round(Math.max(0, Math.min(1, clip.prompt_match)) * 100)}%</p> : null}{clip.prompt_explanation?.map((line, index) => <p key={index} className="mt-1">{line}</p>)}</div> : null}
+            {clip.score_explanation ? <p className="mt-2 text-[11px] leading-relaxed text-neutral-500">{clip.score_explanation}</p> : null}
           </section>
         </aside>
 

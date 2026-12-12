@@ -18,6 +18,12 @@ type ManifestClip = {
   transcript: string;
   score_factors?: Record<string, number>;
   score_reasons?: string[];
+  score_factor_details?: Record<string, { normalized: number; weight: number; contribution: number }>;
+  score_explanation?: string;
+  prompt_match?: number;
+  prompt_terms_matched?: string[];
+  prompt_intents?: string[];
+  prompt_explanation?: string[];
 };
 
 type ClipCardData = ManifestClip & {
@@ -40,12 +46,36 @@ type SortMode = "score" | "newest" | "duration";
 const FACTOR_LABELS: Record<string, string> = {
   speech_density: "Speech density",
   hook_strength: "Hook strength",
+  emotional_intensity: "Emotional intensity",
+  information_value: "Information value",
   context_completeness: "Context",
+  standalone_context: "Standalone context",
   ending_strength: "Ending",
   scene_alignment: "Scene alignment",
   audio_activity: "Audio activity",
+  duration_suitability: "Duration fit",
   prompt_relevance: "Prompt relevance",
 };
+
+function stringList(value: unknown, limit = 12): string[] | undefined {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string").map((entry) => entry.slice(0, 200)).slice(0, limit)
+    : undefined;
+}
+
+function factorDetails(value: unknown): ManifestClip["score_factor_details"] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value as Record<string, unknown>).flatMap(([name, detail]): [string, { normalized: number; weight: number; contribution: number }][] => {
+    if (!detail || typeof detail !== "object") return [];
+    const record = detail as Record<string, unknown>;
+    return typeof record.normalized === "number" && Number.isFinite(record.normalized)
+      && typeof record.weight === "number" && Number.isFinite(record.weight)
+      && typeof record.contribution === "number" && Number.isFinite(record.contribution)
+      ? [[name, { normalized: record.normalized, weight: record.weight, contribution: record.contribution }]]
+      : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
 
 function finiteNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -143,6 +173,12 @@ export function ClipGrid() {
                 score_reasons: Array.isArray(clip.score_reasons)
                   ? clip.score_reasons.filter((reason): reason is string => typeof reason === "string").slice(0, 6)
                   : undefined,
+                score_factor_details: factorDetails(clip.score_factor_details),
+                score_explanation: typeof clip.score_explanation === "string" ? clip.score_explanation.slice(0, 500) : undefined,
+                prompt_match: typeof clip.prompt_match === "number" && Number.isFinite(clip.prompt_match) ? clip.prompt_match : undefined,
+                prompt_terms_matched: stringList(clip.prompt_terms_matched),
+                prompt_intents: stringList(clip.prompt_intents),
+                prompt_explanation: stringList(clip.prompt_explanation, 3),
               } satisfies ClipCardData));
             } catch (cause) {
               if (controller.signal.aborted) return [];
@@ -329,12 +365,30 @@ export function ClipGrid() {
                   )}
                   {clip.score_factors && Object.keys(clip.score_factors).length > 0 && (
                     <div className="grid grid-cols-2 gap-2">
-                      {Object.entries(clip.score_factors).slice(0, 6).map(([factor, value]) => (
+                      {Object.entries(clip.score_factors).map(([factor, value]) => (
                         <div key={factor} className="rounded-md border border-neutral-800 bg-neutral-900/60 p-2">
                           <p className="truncate text-[10px] text-neutral-500">{FACTOR_LABELS[factor] || factor.replaceAll("_", " ")}</p>
-                          <p className="mt-0.5 text-sm font-semibold tabular-nums text-neutral-200">{Math.round(value)}%</p>
+                          <p className="mt-0.5 text-sm font-semibold tabular-nums text-neutral-200">{clip.score_factor_details?.[factor] ? `${Math.round(Math.max(0, Math.min(1, clip.score_factor_details[factor].normalized)) * 100)}%` : Math.round(value)}</p>
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {clip.score_explanation && (
+                    <p className="line-clamp-2 text-[11px] leading-relaxed text-neutral-500" title={clip.score_explanation}>{clip.score_explanation}</p>
+                  )}
+                  {(clip.prompt_match !== undefined || (clip.prompt_explanation && clip.prompt_explanation.length > 0)) && (
+                    <div className="rounded-md border border-emerald-900/60 bg-emerald-950/30 p-2">
+                      {clip.prompt_match !== undefined && (
+                        <p className="text-[11px] font-medium tabular-nums text-emerald-300">Prompt match {Math.round(Math.max(0, Math.min(1, clip.prompt_match)) * 100)}%</p>
+                      )}
+                      {clip.prompt_intents && clip.prompt_intents.length > 0 && (
+                        <p className="mt-0.5 text-[11px] text-neutral-400">Intent: {clip.prompt_intents.join(", ")}</p>
+                      )}
+                      {clip.prompt_explanation && clip.prompt_explanation.length > 0 && (
+                        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-neutral-400">
+                          {clip.prompt_explanation.map((line, index) => <li key={index}>{line}</li>)}
+                        </ul>
+                      )}
                     </div>
                   )}
                   {clip.score_reasons && clip.score_reasons.length > 0 && (
