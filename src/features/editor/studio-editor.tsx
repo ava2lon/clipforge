@@ -6,7 +6,8 @@ import Link from "next/link";
 import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Plus, Scissors, Search, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-import type { BrollPlacement, ClipEditDraft, EditState, SavedEdit, StudioManifest, StudioManifestCaption, StudioManifestClip } from "./types";
+import type { BrollPlacement, BrollSuggestion, ClipEditDraft, EditState, GeneratedPlacement, GeneratedVisualRecord, SavedEdit, StudioManifest, StudioManifestCaption, StudioManifestClip } from "./types";
+import { EDITING_PRESETS, applyEditingPresetToDraft } from "./editing-presets";
 import { parseStudioManifest, phase2FieldsFromPayload, toClipEditPayload, validateClipEditDraft } from "./adapters/clip-edit-adapter";
 import { activeCaptionIndex, captionGroupAround, formatTimestamp, searchCaptionIndexes, timeAtFraction } from "./timeline";
 import { useEditRenderStatus } from "./hooks/use-edit-render-status";
@@ -66,7 +67,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     audioNoiseReduction: true,
     brollPlacements: null,
   });
-  const { trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition, transition, transitionDuration, brandTemplate, brandPrimaryColor, brandAccentColor, brandFontFamily, reframingMode, reframingFocusX, reframingFocusY, captionFontScale, captionTextColor, captionBackgroundColor, audioCleanup, audioLoudnessTarget, audioNoiseReduction, brollPlacements } = draft;
+  const { trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition, transition, transitionDuration, brandTemplate, brandPrimaryColor, brandAccentColor, brandFontFamily, reframingMode, reframingFocusX, reframingFocusY, captionFontScale, captionTextColor, captionBackgroundColor, audioCleanup, audioLoudnessTarget, audioNoiseReduction, brollPlacements, editingPreset, zoomIntensity, calloutsEnabled, calloutText, brandIntroText, brandOutroText, brandIntroSeconds, brandOutroSeconds, removePauses, audioClarity, musicUrl, musicVolume, musicDucking, musicFadeInSeconds, musicFadeOutSeconds, generatedPlacements } = draft;
   const setTrimStart = (value: SetStateAction<number>) => updateDraftField(setDraft, "trimStart", value);
   const setTrimEnd = (value: SetStateAction<number>) => updateDraftField(setDraft, "trimEnd", value);
   const setCaptions = (value: SetStateAction<StudioManifestCaption[]>) => updateDraftField(setDraft, "captions", value);
@@ -89,6 +90,22 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const setAudioLoudnessTarget = (value: number) => updateDraftField(setDraft, "audioLoudnessTarget", value);
   const setAudioNoiseReduction = (value: boolean) => updateDraftField(setDraft, "audioNoiseReduction", value);
   const setBrollPlacements = (value: BrollPlacement[] | null) => updateDraftField(setDraft, "brollPlacements", value);
+  const setEditingPreset = (value: ClipEditDraft["editingPreset"]) => updateDraftField(setDraft, "editingPreset", value);
+  const setZoomIntensity = (value: ClipEditDraft["zoomIntensity"]) => updateDraftField(setDraft, "zoomIntensity", value);
+  const setCalloutsEnabled = (value: ClipEditDraft["calloutsEnabled"]) => updateDraftField(setDraft, "calloutsEnabled", value);
+  const setCalloutText = (value: ClipEditDraft["calloutText"]) => updateDraftField(setDraft, "calloutText", value);
+  const setBrandIntroText = (value: ClipEditDraft["brandIntroText"]) => updateDraftField(setDraft, "brandIntroText", value);
+  const setBrandOutroText = (value: ClipEditDraft["brandOutroText"]) => updateDraftField(setDraft, "brandOutroText", value);
+  const setBrandIntroSeconds = (value: ClipEditDraft["brandIntroSeconds"]) => updateDraftField(setDraft, "brandIntroSeconds", value);
+  const setBrandOutroSeconds = (value: ClipEditDraft["brandOutroSeconds"]) => updateDraftField(setDraft, "brandOutroSeconds", value);
+  const setRemovePauses = (value: ClipEditDraft["removePauses"]) => updateDraftField(setDraft, "removePauses", value);
+  const setAudioClarity = (value: ClipEditDraft["audioClarity"]) => updateDraftField(setDraft, "audioClarity", value);
+  const setMusicUrl = (value: ClipEditDraft["musicUrl"]) => updateDraftField(setDraft, "musicUrl", value);
+  const setMusicVolume = (value: ClipEditDraft["musicVolume"]) => updateDraftField(setDraft, "musicVolume", value);
+  const setMusicDucking = (value: ClipEditDraft["musicDucking"]) => updateDraftField(setDraft, "musicDucking", value);
+  const setMusicFadeInSeconds = (value: ClipEditDraft["musicFadeInSeconds"]) => updateDraftField(setDraft, "musicFadeInSeconds", value);
+  const setMusicFadeOutSeconds = (value: ClipEditDraft["musicFadeOutSeconds"]) => updateDraftField(setDraft, "musicFadeOutSeconds", value);
+  const setGeneratedPlacements = (value: ClipEditDraft["generatedPlacements"]) => updateDraftField(setDraft, "generatedPlacements", value);
   const [playing, setPlaying] = useState(false);
   const [selectedCaption, setSelectedCaption] = useState(0);
   const [transcriptQuery, setTranscriptQuery] = useState("");
@@ -99,6 +116,15 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [metadataBusy, setMetadataBusy] = useState(false);
   const [metadataStatus, setMetadataStatus] = useState<string | null>(null);
   const [metadataError, setMetadataError] = useState<string | null>(null);
+  const [productionStatus, setProductionStatus] = useState<string | null>(null);
+  const [productionError, setProductionError] = useState<string | null>(null);
+  const [productionBusy, setProductionBusy] = useState(false);
+  const [brollSuggestions, setBrollSuggestions] = useState<BrollSuggestion[]>([]);
+  const [brollSkipped, setBrollSkipped] = useState<Array<{ asset_index: number; reason: string }>>([]);
+  const [pauseSuggestion, setPauseSuggestion] = useState<number | null>(null);
+  const [visualPrompt, setVisualPrompt] = useState("");
+  const [generatedVisuals, setGeneratedVisuals] = useState<GeneratedVisualRecord[]>([]);
+  const [visualBusy, setVisualBusy] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<"transcript" | "settings" | null>(null);
   const [saving, setSaving] = useState(false);
   const [rendering, setRendering] = useState(false);
@@ -117,6 +143,9 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     transition, transitionDuration, brandTemplate, brandPrimaryColor, brandAccentColor, brandFontFamily,
     reframingMode, reframingFocusX, reframingFocusY, captionFontScale, captionTextColor,
     captionBackgroundColor, audioCleanup, audioLoudnessTarget, audioNoiseReduction, brollPlacements,
+    editingPreset, zoomIntensity, calloutsEnabled, calloutText, brandIntroText, brandOutroText,
+    brandIntroSeconds, brandOutroSeconds, removePauses, audioClarity, musicUrl, musicVolume,
+    musicDucking, musicFadeInSeconds, musicFadeOutSeconds, generatedPlacements,
   };
   const currentDraftFingerprint = editDraftFingerprint(currentDraft);
   const isDirty = savedDraftFingerprint !== currentDraftFingerprint;
@@ -230,6 +259,193 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     }
   };
 
+  const imageConfigured = ((): boolean => {
+    const intel = (manifest?.analysis as Record<string, unknown> | undefined)?.intelligence;
+    if (!intel || typeof intel !== "object") return false;
+    const providers = (intel as Record<string, unknown>).providers;
+    return typeof providers === "object" && providers !== null
+      && (providers as Record<string, unknown>).image_configured === true;
+  })();
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}/generated-visuals`, { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Could not load generated visuals.");
+        return payload as { visuals?: GeneratedVisualRecord[] };
+      })
+      .then((payload) => {
+        if (active && Array.isArray(payload.visuals)) setGeneratedVisuals(payload.visuals);
+      })
+      .catch(() => {
+        if (active) setGeneratedVisuals([]);
+      });
+    return () => { active = false; };
+  }, [jobId]);
+
+  const explicitBrollBase = (): BrollPlacement[] => {
+    if (brollPlacements != null) return brollPlacements;
+    const trimDuration = trimEnd - trimStart;
+    return (clip?.broll_placements || []).flatMap((placement) => {
+      const start = placement.start - trimStart;
+      const end = placement.start + placement.duration - trimStart;
+      if (end <= 0 || start >= trimDuration) return [];
+      return [{
+        asset_index: placement.asset_index,
+        start: Math.max(0, start),
+        end: Math.min(trimDuration, end),
+        source_start: placement.source_start ?? 0,
+        muted: true,
+        volume: 0,
+      }];
+    });
+  };
+
+  const convertSuggestion = (suggestion: BrollSuggestion): BrollPlacement | null => {
+    const trimDuration = trimEnd - trimStart;
+    const start = suggestion.start - trimStart;
+    const end = suggestion.end - trimStart;
+    if (start < 0 || end > trimDuration + 0.05 || end - start < 0.25) return null;
+    return {
+      asset_index: suggestion.asset_index,
+      start: Math.round(start * 1000) / 1000,
+      end: Math.round(end * 1000) / 1000,
+      source_start: suggestion.source_start ?? 0,
+      muted: true,
+      volume: 0,
+    };
+  };
+
+  const applyBrollSuggestion = (suggestion: BrollSuggestion) => {
+    setProductionError(null);
+    setProductionStatus(null);
+    const placement = convertSuggestion(suggestion);
+    if (!placement) {
+      setProductionError("That suggestion falls outside the current trim range. Widen the trim or skip it.");
+      return;
+    }
+    const base = explicitBrollBase();
+    if (base.length >= 8) {
+      setProductionError("A maximum of 8 B-roll placements is allowed; remove one first.");
+      return;
+    }
+    if (base.some((item) => placement.start < item.end && placement.end > item.start)) {
+      setProductionError("That suggestion overlaps an existing B-roll placement.");
+      return;
+    }
+    setBrollPlacements([...base, placement].sort((a, b) => a.start - b.start));
+    setProductionStatus(`B-roll asset ${placement.asset_index + 1} placed at ${placement.start.toFixed(2)}–${placement.end.toFixed(2)}s in the trimmed clip.`);
+  };
+
+  const applyAllBrollSuggestions = () => {
+    setProductionError(null);
+    setProductionStatus(null);
+    let base = explicitBrollBase();
+    let applied = 0;
+    let skippedCount = 0;
+    for (const suggestion of brollSuggestions) {
+      const placement = convertSuggestion(suggestion);
+      if (!placement || base.length >= 8 || base.some((item) => placement.start < item.end && placement.end > item.start)) {
+        skippedCount += 1;
+        continue;
+      }
+      base = [...base, placement].sort((a, b) => a.start - b.start);
+      applied += 1;
+    }
+    if (applied === 0) {
+      setProductionError("No suggestions could be applied inside the current trim without overlapping existing placements.");
+      return;
+    }
+    setBrollPlacements(base);
+    setProductionStatus(`Applied ${applied} B-roll suggestion(s)${skippedCount ? `; skipped ${skippedCount} outside the trim or overlapping` : ""}.`);
+  };
+
+  const suggestBroll = async () => {
+    if (!clip || productionBusy) return;
+    setProductionBusy(true);
+    setProductionError(null);
+    setProductionStatus(null);
+    try {
+      const response = await fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clip.name)}/production-suggest`, {
+        method: "POST",
+        cache: "no-store",
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not suggest B-roll placements.");
+      setBrollSuggestions(Array.isArray(result.suggestions) ? result.suggestions : []);
+      setBrollSkipped(Array.isArray(result.skipped) ? result.skipped : []);
+      setPauseSuggestion(typeof result.pause_seconds_removable === "number" ? result.pause_seconds_removable : null);
+      setProductionStatus(
+        `${Array.isArray(result.suggestions) ? result.suggestions.length : 0} contextual suggestion(s) found. Review each reason before applying.`,
+      );
+    } catch (cause) {
+      setProductionError(cause instanceof Error ? cause.message : "Could not suggest B-roll placements.");
+    } finally {
+      setProductionBusy(false);
+    }
+  };
+
+  const generateVisual = async () => {
+    if (!clip || visualBusy || !imageConfigured) return;
+    setVisualBusy(true);
+    setProductionError(null);
+    setProductionStatus(null);
+    try {
+      const payload: { filename: string; moment_seconds: number; prompt?: string } = {
+        filename: clip.name,
+        moment_seconds: Math.round(currentTime * 1000) / 1000,
+      };
+      const prompt = visualPrompt.trim();
+      if (prompt) payload.prompt = prompt.slice(0, 1000);
+      const response = await fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}/generated-visuals`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Visual generation failed.");
+      const record = result.metadata as GeneratedVisualRecord | undefined;
+      if (!record || typeof record.visual_index !== "number") throw new Error("Visual generation returned no metadata.");
+      setGeneratedVisuals((current) => [...current.filter((item) => item.visual_index !== record.visual_index), record].sort((a, b) => a.visual_index - b.visual_index));
+      setProductionStatus(`Generated visual ${record.visual_index + 1} saved for this job. Place it on the timeline below.`);
+    } catch (cause) {
+      setProductionError(cause instanceof Error ? cause.message : "Visual generation failed.");
+    } finally {
+      setVisualBusy(false);
+    }
+  };
+
+  const placeGeneratedVisual = (visualIndex: number) => {
+    setProductionError(null);
+    setProductionStatus(null);
+    const trimDuration = trimEnd - trimStart;
+    const current = generatedPlacements ?? [];
+    if (current.length >= 8) {
+      setProductionError("A maximum of 8 generated placements is allowed; remove one first.");
+      return;
+    }
+    const desiredStart = Math.max(0, currentTime - trimStart);
+    const start = Math.max(0, Math.min(desiredStart, Math.max(0, trimDuration - 0.25)));
+    const end = Math.min(trimDuration, start + 3);
+    if (end - start < 0.25) {
+      setProductionError("Move the playhead inside the trimmed clip to place a visual.");
+      return;
+    }
+    if (current.some((item) => start < item.end && end > item.start)) {
+      setProductionError("Generated placements must not overlap; move the playhead or remove the conflicting placement.");
+      return;
+    }
+    const placement: GeneratedPlacement = {
+      visual_index: visualIndex,
+      start: Math.round(start * 1000) / 1000,
+      end: Math.round(end * 1000) / 1000,
+    };
+    setGeneratedPlacements([...current, placement].sort((a, b) => a.start - b.start));
+    setProductionStatus(`Generated visual ${visualIndex + 1} placed at ${placement.start.toFixed(2)}–${placement.end.toFixed(2)}s in the trimmed clip.`);
+  };
+
   useEffect(() => {
     if (!clip) return;
     setCaptions((clip.captions || []).map((caption) => ({ ...caption })));
@@ -254,6 +470,28 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setAudioLoudnessTarget(-16);
     setAudioNoiseReduction(true);
     setBrollPlacements(null);
+    setEditingPreset(undefined);
+    setZoomIntensity(undefined);
+    setCalloutsEnabled(undefined);
+    setCalloutText(undefined);
+    setBrandIntroText(undefined);
+    setBrandOutroText(undefined);
+    setBrandIntroSeconds(undefined);
+    setBrandOutroSeconds(undefined);
+    setRemovePauses(undefined);
+    setAudioClarity(undefined);
+    setMusicUrl(undefined);
+    setMusicVolume(undefined);
+    setMusicDucking(undefined);
+    setMusicFadeInSeconds(undefined);
+    setMusicFadeOutSeconds(undefined);
+    setGeneratedPlacements(undefined);
+    setProductionStatus(null);
+    setProductionError(null);
+    setBrollSuggestions([]);
+    setBrollSkipped([]);
+    setPauseSuggestion(null);
+    setVisualPrompt("");
     setTranscriptQuery("");
     setMetadataTitle(clip.generated_metadata?.title || "");
     setMetadataDescription(clip.generated_metadata?.description || "");
@@ -310,6 +548,21 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         if (phase2.audioLoudnessTarget !== undefined) setAudioLoudnessTarget(phase2.audioLoudnessTarget);
         if (phase2.audioNoiseReduction !== undefined) setAudioNoiseReduction(phase2.audioNoiseReduction);
         if (phase2.brollPlacements !== undefined) setBrollPlacements(phase2.brollPlacements);
+        if (phase2.editingPreset !== undefined) setEditingPreset(phase2.editingPreset);
+        if (phase2.zoomIntensity !== undefined) setZoomIntensity(phase2.zoomIntensity);
+        if (phase2.calloutsEnabled !== undefined) setCalloutsEnabled(phase2.calloutsEnabled);
+        if (phase2.calloutText !== undefined) setCalloutText(phase2.calloutText);
+        if (phase2.brandIntroText !== undefined) setBrandIntroText(phase2.brandIntroText);
+        if (phase2.brandOutroText !== undefined) setBrandOutroText(phase2.brandOutroText);
+        if (phase2.brandIntroSeconds !== undefined) setBrandIntroSeconds(phase2.brandIntroSeconds);
+        if (phase2.brandOutroSeconds !== undefined) setBrandOutroSeconds(phase2.brandOutroSeconds);
+        if (phase2.removePauses !== undefined) setRemovePauses(phase2.removePauses);
+        if (phase2.audioClarity !== undefined) setAudioClarity(phase2.audioClarity);
+        if (phase2.musicVolume !== undefined) setMusicVolume(phase2.musicVolume);
+        if (phase2.musicDucking !== undefined) setMusicDucking(phase2.musicDucking);
+        if (phase2.musicFadeInSeconds !== undefined) setMusicFadeInSeconds(phase2.musicFadeInSeconds);
+        if (phase2.musicFadeOutSeconds !== undefined) setMusicFadeOutSeconds(phase2.musicFadeOutSeconds);
+        if (phase2.generatedPlacements !== undefined) setGeneratedPlacements(phase2.generatedPlacements);
         setEditState(saved);
         setSavedDraftFingerprint(editDraftFingerprint({
           trimStart: saved.settings.trim_start,
@@ -334,6 +587,21 @@ export function StudioEditor({ jobId }: { jobId: string }) {
           audioLoudnessTarget: phase2.audioLoudnessTarget ?? -16,
           audioNoiseReduction: phase2.audioNoiseReduction ?? true,
           brollPlacements: phase2.brollPlacements ?? null,
+          editingPreset: phase2.editingPreset,
+          zoomIntensity: phase2.zoomIntensity,
+          calloutsEnabled: phase2.calloutsEnabled,
+          calloutText: phase2.calloutText,
+          brandIntroText: phase2.brandIntroText,
+          brandOutroText: phase2.brandOutroText,
+          brandIntroSeconds: phase2.brandIntroSeconds,
+          brandOutroSeconds: phase2.brandOutroSeconds,
+          removePauses: phase2.removePauses,
+          audioClarity: phase2.audioClarity,
+          musicVolume: phase2.musicVolume,
+          musicDucking: phase2.musicDucking,
+          musicFadeInSeconds: phase2.musicFadeInSeconds,
+          musicFadeOutSeconds: phase2.musicFadeOutSeconds,
+          generatedPlacements: phase2.generatedPlacements,
         }));
       })
       .catch((cause) => {
@@ -1004,6 +1272,10 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                     <input type="checkbox" checked={audioNoiseReduction ?? true} onChange={(event) => setAudioNoiseReduction(event.target.checked)} className="accent-emerald-500" />
                     Noise reduction
                   </label>
+                  <label className="flex items-center gap-2 text-xs text-neutral-300">
+                    <input type="checkbox" checked={audioClarity ?? false} onChange={(event) => setAudioClarity(event.target.checked)} className="accent-emerald-500" />
+                    Voice clarity (presence EQ)
+                  </label>
                 </>
               )}
               <label className="flex items-start gap-2 text-xs text-neutral-300">
@@ -1017,6 +1289,164 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                   </span>
                 </span>
               </label>
+              <label className="block space-y-1 text-xs text-neutral-400">Editing preset
+                <select value={editingPreset ?? ""} onChange={(event) => {
+                  const presetId = event.target.value;
+                  if (!presetId) { setEditingPreset(undefined); return; }
+                  setDraft(applyEditingPresetToDraft(currentDraft, presetId));
+                }} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100">
+                  <option value="">None — manual settings</option>
+                  {EDITING_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>{preset.label}</option>
+                  ))}
+                </select>
+                <span className="block text-[10px] leading-relaxed text-neutral-500">Applies caption, transition, audio, zoom, callout and pause settings. You can still adjust individual controls afterwards.</span>
+              </label>
+              <label className="block space-y-1 text-xs text-neutral-400">Emphasis zoom · {Math.round((zoomIntensity ?? 0) * 100)}%
+                <input aria-label="Emphasis zoom intensity" type="range" min={0} max={1} step={0.05} value={zoomIntensity ?? 0} onChange={(event) => setZoomIntensity(Number(event.target.value))} className="w-full accent-emerald-500" />
+                <span className="block text-[10px] text-neutral-500">Gently zooms on numbers and emphasized words at render time.</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs text-neutral-300">
+                <input type="checkbox" checked={calloutsEnabled ?? false} onChange={(event) => setCalloutsEnabled(event.target.checked)} className="accent-emerald-500" />
+                Lower-third callout at the start
+              </label>
+              {(calloutsEnabled ?? false) && (
+                <label className="block space-y-1 text-xs text-neutral-400">Callout text
+                  <input type="text" maxLength={80} value={calloutText ?? ""} placeholder={clip.generated_metadata?.title || clip.intelligence?.topics?.join(", ") || "Short opening lower-third"} onChange={(event) => setCalloutText(event.target.value || undefined)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100" />
+                  <span className="block text-[10px] text-neutral-500">Leave empty to use the suggested title or topics.</span>
+                </label>
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1 text-xs text-neutral-400">Intro card text
+                  <input type="text" maxLength={60} value={brandIntroText ?? ""} placeholder="Optional opening card" onChange={(event) => setBrandIntroText(event.target.value || undefined)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100" />
+                </label>
+                <label className="block space-y-1 text-xs text-neutral-400">Intro seconds
+                  <input aria-label="Intro card seconds" type="number" min={0} max={3} step={0.1} value={brandIntroSeconds ?? ""} onChange={(event) => { const value = event.target.valueAsNumber; setBrandIntroSeconds(Number.isFinite(value) ? value : undefined); }} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100" />
+                </label>
+                <label className="block space-y-1 text-xs text-neutral-400">Outro card text
+                  <input type="text" maxLength={60} value={brandOutroText ?? ""} placeholder="Optional closing card" onChange={(event) => setBrandOutroText(event.target.value || undefined)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100" />
+                </label>
+                <label className="block space-y-1 text-xs text-neutral-400">Outro seconds
+                  <input aria-label="Outro card seconds" type="number" min={0} max={3} step={0.1} value={brandOutroSeconds ?? ""} onChange={(event) => { const value = event.target.valueAsNumber; setBrandOutroSeconds(Number.isFinite(value) ? value : undefined); }} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100" />
+                </label>
+              </div>
+              <label className="flex items-start gap-2 text-xs text-neutral-300">
+                <input type="checkbox" checked={removePauses ?? false} onChange={(event) => setRemovePauses(event.target.checked)} className="mt-0.5 accent-emerald-500" />
+                <span>
+                  Remove long pauses at render
+                  <span className="block text-[10px] text-neutral-500">
+                    {pauseSuggestion !== null && pauseSuggestion > 0
+                      ? `About ${pauseSuggestion.toFixed(1)}s of pauses (1.2s+) detected in this clip; at most 30% is removed. `
+                      : "Gaps of 1.2s+ between captions are cut (max 30%); captions and placements retime automatically. "}
+                    Off by default.
+                  </span>
+                </span>
+              </label>
+              <div className="space-y-2 rounded-md border border-neutral-800 bg-neutral-900/40 p-2">
+                <p className="text-xs font-medium text-neutral-200">Contextual B-roll</p>
+                <p className="text-[11px] leading-relaxed text-neutral-500">Suggestions match your uploaded assets to transcript moments and explain why. Nothing is inserted until you apply it.</p>
+                <Button type="button" size="sm" variant="outline" disabled={productionBusy} onClick={suggestBroll}>
+                  {productionBusy ? "Finding moments…" : "Suggest B-roll placements"}
+                </Button>
+                {brollSuggestions.length > 0 && (
+                  <div className="space-y-2">
+                    {brollSuggestions.map((suggestion) => (
+                      <div key={`${suggestion.asset_index}-${suggestion.start}`} className="rounded-md border border-neutral-700 bg-neutral-900 p-2 text-[11px] text-neutral-300">
+                        <p className="font-medium text-neutral-100">Asset {suggestion.asset_index + 1} · {suggestion.start.toFixed(2)}–{suggestion.end.toFixed(2)}s{suggestion.scene_aligned ? " · scene boundary" : ""}</p>
+                        {suggestion.explanation ? <p className="mt-1">{suggestion.explanation}</p> : null}
+                        {suggestion.matched_caption ? <p className="mt-1 text-neutral-500">“{suggestion.matched_caption}”</p> : null}
+                        <p className="mt-1 text-neutral-500">Source: {suggestion.source || "user-upload"} · {suggestion.license || "user-uploaded (licence unverified)"}</p>
+                        <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => applyBrollSuggestion(suggestion)}>Apply placement</Button>
+                      </div>
+                    ))}
+                    <Button type="button" size="sm" variant="outline" onClick={applyAllBrollSuggestions}>Apply all that fit</Button>
+                  </div>
+                )}
+                {brollSkipped.length > 0 && (
+                  <ul className="list-disc pl-4 text-[10px] text-neutral-500">
+                    {brollSkipped.map((item, index) => (
+                      <li key={`${item.asset_index}-${index}`}>Asset {item.asset_index + 1}: {item.reason}</li>
+                    ))}
+                  </ul>
+                )}
+                {brollPlacements != null && brollPlacements.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[11px] text-neutral-400">Explicit placements in this edit:</p>
+                    {[...brollPlacements].sort((a, b) => a.start - b.start).map((placement, index) => (
+                      <div key={`${placement.asset_index}-${placement.start}-${index}`} className="flex items-center justify-between gap-2 text-[11px] text-neutral-300">
+                        <span>Asset {placement.asset_index + 1} · {placement.start.toFixed(2)}–{placement.end.toFixed(2)}s</span>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setBrollPlacements((brollPlacements || []).filter((item) => item !== placement))}>Remove</Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="space-y-2 rounded-md border border-neutral-800 bg-neutral-900/40 p-2">
+                <p className="text-xs font-medium text-neutral-200">AI supporting visuals</p>
+                {!imageConfigured ? (
+                  <p className="text-[11px] leading-relaxed text-neutral-500">AI image generation is not configured on this deployment, so no visuals can be generated here.</p>
+                ) : (
+                  <p className="text-[11px] leading-relaxed text-neutral-500">Generates one image for the moment under the playhead from the spoken context. Counted per job; review before use.</p>
+                )}
+                <label className="block space-y-1 text-xs text-neutral-400">Visual prompt (optional)
+                  <input type="text" maxLength={1000} value={visualPrompt} disabled={!imageConfigured || visualBusy} placeholder="Leave empty to illustrate the spoken line" onChange={(event) => setVisualPrompt(event.target.value)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100" />
+                </label>
+                <Button type="button" size="sm" variant="outline" disabled={!imageConfigured || visualBusy} onClick={generateVisual}>
+                  {visualBusy ? "Generating…" : "Generate visual at playhead"}
+                </Button>
+                {generatedVisuals.length > 0 && (
+                  <div className="space-y-2">
+                    {generatedVisuals.map((visual) => (
+                      <div key={visual.visual_index} className="rounded-md border border-neutral-700 bg-neutral-900 p-2">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={`/api/studio/jobs/${encodeURIComponent(jobId)}/generated-visuals/${visual.visual_index}`} alt={visual.prompt || "Generated visual"} className="mb-2 max-h-32 w-full rounded object-cover" />
+                        <p className="text-[11px] text-neutral-300">Visual {visual.visual_index + 1}{visual.moment_seconds !== undefined ? ` · moment ${visual.moment_seconds.toFixed(2)}s` : ""}</p>
+                        {visual.context_excerpt ? <p className="mt-1 text-[10px] text-neutral-500">Context: “{visual.context_excerpt}”</p> : null}
+                        <p className="mt-1 text-[10px] text-neutral-500">{visual.source || "ai-generated"}{visual.model ? ` · ${visual.model}` : ""}</p>
+                        <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => placeGeneratedVisual(visual.visual_index)}>Place at playhead (3s)</Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {generatedPlacements != null && generatedPlacements.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[11px] text-neutral-400">Generated placements in this edit:</p>
+                    {[...generatedPlacements].sort((a, b) => a.start - b.start).map((placement, index) => (
+                      <div key={`${placement.visual_index}-${placement.start}-${index}`} className="flex items-center justify-between gap-2 text-[11px] text-neutral-300">
+                        <span>Visual {placement.visual_index + 1} · {placement.start.toFixed(2)}–{placement.end.toFixed(2)}s</span>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setGeneratedPlacements((generatedPlacements || []).filter((item) => item !== placement))}>Remove</Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="space-y-2">
+                <label className="block space-y-1 text-xs text-neutral-400">Background music URL (optional)
+                  <input type="text" value={musicUrl ?? ""} placeholder="Signed URL from your private ClipForge storage" onChange={(event) => setMusicUrl(event.target.value || undefined)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100" />
+                </label>
+                <p className="text-[10px] leading-relaxed text-neutral-500">MP3, M4A, AAC, WAV or OGG up to 25MB. The URL is used once to stage the file on the server and is never saved with the edit.</p>
+                {musicUrl?.trim() && (
+                  <>
+                    <label className="block space-y-1 text-xs text-neutral-400">Music volume · {Math.round((musicVolume ?? 0.25) * 100)}%
+                      <input aria-label="Background music volume" type="range" min={0} max={1} step={0.05} value={musicVolume ?? 0.25} onChange={(event) => setMusicVolume(Number(event.target.value))} className="w-full accent-emerald-500" />
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-neutral-300">
+                      <input type="checkbox" checked={musicDucking ?? true} onChange={(event) => setMusicDucking(event.target.checked)} className="accent-emerald-500" />
+                      Duck music under speech
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block space-y-1 text-xs text-neutral-400">Music fade-in (s)
+                        <input aria-label="Music fade in seconds" type="number" min={0} max={3} step={0.1} value={musicFadeInSeconds ?? ""} onChange={(event) => { const value = event.target.valueAsNumber; setMusicFadeInSeconds(Number.isFinite(value) ? value : undefined); }} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100" />
+                      </label>
+                      <label className="block space-y-1 text-xs text-neutral-400">Music fade-out (s)
+                        <input aria-label="Music fade out seconds" type="number" min={0} max={3} step={0.1} value={musicFadeOutSeconds ?? ""} onChange={(event) => { const value = event.target.valueAsNumber; setMusicFadeOutSeconds(Number.isFinite(value) ? value : undefined); }} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100" />
+                      </label>
+                    </div>
+                  </>
+                )}
+              </div>
+              {productionStatus && <p role="status" className="text-[11px] text-emerald-300">{productionStatus}</p>}
+              {productionError && <p role="alert" className="text-[11px] text-red-300">{productionError}</p>}
             </div>
           </section>
         </aside>

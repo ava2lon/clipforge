@@ -127,6 +127,7 @@ export function UploadWorkflow() {
   const [file, setFile] = useState<File | null>(null);
   const [brollFiles, setBrollFiles] = useState<File[]>([]);
   const [brollKeywords, setBrollKeywords] = useState("");
+  const [brollLicense, setBrollLicense] = useState("");
   const [sourceMode, setSourceMode] = useState<"upload" | "url">("upload");
   const [sourceUrl, setSourceUrl] = useState("");
   const [clipPrompt, setClipPrompt] = useState("");
@@ -448,7 +449,7 @@ export function UploadWorkflow() {
       try {
         const uploadedBrollAssets = await uploadBrollAssets();
         const clientJobId = crypto.randomUUID();
-        const requestBody = { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}), ...(audience ? { audience } : {}), ...(tone ? { tone } : {}) };
+        const requestBody = { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(brollLicense.trim() ? { brollLicense: brollLicense.trim() } : {}), ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}), ...(audience ? { audience } : {}), ...(tone ? { tone } : {}) };
         window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
         window.sessionStorage.setItem(LAST_JOB_REQUEST_KEY, JSON.stringify(requestBody));
         setJobId(clientJobId);
@@ -522,7 +523,7 @@ export function UploadWorkflow() {
       setJob({ status: "queued", progress: 0, stage: "Submitting to Ava2lon Studio" });
       const uploadedBrollAssets = await uploadBrollAssets();
       const clientJobId = crypto.randomUUID();
-      const requestBody = { projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}), ...(audience ? { audience } : {}), ...(tone ? { tone } : {}) };
+      const requestBody = { projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(brollLicense.trim() ? { brollLicense: brollLicense.trim() } : {}), ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}), ...(audience ? { audience } : {}), ...(tone ? { tone } : {}) };
       window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
       window.sessionStorage.setItem(LAST_JOB_REQUEST_KEY, JSON.stringify(requestBody));
       setJobId(clientJobId);
@@ -789,6 +790,19 @@ export function UploadWorkflow() {
             />
             <p className="text-xs text-neutral-500">
               Comma-separated topics are matched against the transcript. Assets without a matching spoken keyword are not inserted.
+            </p>
+            <Label htmlFor="clipforge-broll-license">B-roll licence / credit note (optional)</Label>
+            <Input
+              id="clipforge-broll-license"
+              type="text"
+              maxLength={120}
+              placeholder="e.g. Mine — filmed by me, or CC-BY credit text"
+              value={brollLicense}
+              disabled={busy || brollFiles.length === 0}
+              onChange={(event) => setBrollLicense(event.target.value)}
+            />
+            <p className="text-xs text-neutral-500">
+              Recorded with your uploads so placements can be attributed. Leave blank if you own the footage and do not need a note.
             </p>
           </div>
 

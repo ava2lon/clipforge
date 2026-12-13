@@ -90,6 +90,7 @@ export type StudioManifestBrollPlacement = {
   asset_index: number;
   start: number;
   duration: number;
+  source_start?: number;
 };
 
 export type StudioManifestRender = {
@@ -136,6 +137,59 @@ export type ClipEditDraft = {
   audioLoudnessTarget?: number;
   audioNoiseReduction?: boolean;
   brollPlacements?: BrollPlacement[] | null;
+  // Phase 7 production fields; undefined preserves legacy behaviour.
+  editingPreset?: string;
+  zoomIntensity?: number;
+  calloutsEnabled?: boolean;
+  calloutText?: string;
+  brandIntroText?: string;
+  brandOutroText?: string;
+  brandIntroSeconds?: number;
+  brandOutroSeconds?: number;
+  removePauses?: boolean;
+  audioClarity?: boolean;
+  musicUrl?: string;
+  musicVolume?: number;
+  musicDucking?: boolean;
+  musicFadeInSeconds?: number;
+  musicFadeOutSeconds?: number;
+  generatedPlacements?: GeneratedPlacement[] | null;
+};
+
+export type GeneratedPlacement = {
+  visual_index: number;
+  start: number;
+  end: number;
+};
+
+export type BrollSuggestion = {
+  asset_index: number;
+  start: number;
+  end: number;
+  duration: number;
+  source_start?: number;
+  matched_terms?: string[];
+  matched_caption?: string;
+  explanation?: string;
+  scene_aligned?: boolean;
+  source?: string;
+  license?: string;
+};
+
+export type GeneratedVisualRecord = {
+  visual_index: number;
+  filename?: string;
+  clip_name?: string;
+  moment_seconds?: number;
+  prompt?: string;
+  style?: string | null;
+  context_excerpt?: string;
+  provider?: string | null;
+  model?: string | null;
+  cost_usd?: number | null;
+  source?: string;
+  license?: string;
+  created_at?: number;
 };
 
 export type ReframingMode = "auto" | "center" | "manual";
@@ -173,6 +227,22 @@ export type ClipEditPayload = {
   audio_noise_reduction?: boolean;
   broll_placements?: BrollPlacement[] | null;
   export_preset?: string;
+  editing_preset?: string;
+  zoom_intensity?: number;
+  callouts_enabled?: boolean;
+  callout_text?: string;
+  brand_intro_text?: string;
+  brand_outro_text?: string;
+  brand_intro_seconds?: number;
+  brand_outro_seconds?: number;
+  remove_pauses?: boolean;
+  audio_clarity?: boolean;
+  music_url?: string;
+  music_volume?: number;
+  music_ducking?: boolean;
+  music_fade_in_seconds?: number;
+  music_fade_out_seconds?: number;
+  generated_placements?: GeneratedPlacement[] | null;
 };
 
 export type EditState = {

@@ -170,7 +170,7 @@ export function parseStudioManifest(value: unknown): StudioManifest {
           && finite(placement.duration)
           && (placement.start as number) >= 0
           && (placement.duration as number) > 0
-            ? [{ asset_index: placement.asset_index as number, start: placement.start as number, duration: placement.duration as number }]
+            ? [{ asset_index: placement.asset_index as number, start: placement.start as number, duration: placement.duration as number, ...(finite(placement.source_start) && (placement.source_start as number) >= 0 ? { source_start: placement.source_start as number } : {}) }]
             : [])
       : [];
 
@@ -257,7 +257,7 @@ export function validateClipEditDraft(draft: ClipEditDraft, clipDuration: number
     errors.push("Reframing mode must be auto, center, or manual.");
   }
   for (const [label, value] of [["reframing_focus_x", draft.reframingFocusX], ["reframing_focus_y", draft.reframingFocusY]] as const) {
-    if (value !== undefined && (!finite(value) || value < 0 || value > 1)) {
+    if (value != null && (!finite(value) || value < 0 || value > 1)) {
       errors.push(`${label} must be between 0 and 1.`);
     }
   }
@@ -310,6 +310,62 @@ export function validateClipEditDraft(draft: ClipEditDraft, clipDuration: number
       }
     }
   }
+  // Phase 7 production fields (optional; undefined preserves legacy defaults).
+  if (draft.zoomIntensity != null && (!finite(draft.zoomIntensity) || draft.zoomIntensity < 0 || draft.zoomIntensity > 1)) {
+    errors.push("Zoom intensity must be between 0 and 1.");
+  }
+  if (draft.calloutText != null && draft.calloutText.length > 80) {
+    errors.push("Callout text must be at most 80 characters.");
+  }
+  for (const [label, value] of [["brand_intro_text", draft.brandIntroText], ["brand_outro_text", draft.brandOutroText]] as const) {
+    if (value != null && value.length > 60) errors.push(`${label} must be at most 60 characters.`);
+  }
+  for (const [label, value] of [["brand_intro_seconds", draft.brandIntroSeconds], ["brand_outro_seconds", draft.brandOutroSeconds]] as const) {
+    if (value != null && (!finite(value) || value < 0 || value > 3)) errors.push(`${label} must be between 0 and 3 seconds.`);
+  }
+  if (trimValid) {
+    const introDur = draft.brandIntroSeconds != null ? draft.brandIntroSeconds : (draft.brandIntroText ? 1.2 : 0);
+    const outroDur = draft.brandOutroSeconds != null ? draft.brandOutroSeconds : (draft.brandOutroText ? 1.5 : 0);
+    if ((introDur > 0 || outroDur > 0) && introDur + outroDur >= Math.max(0.25, (trimEnd - trimStart) - 1)) {
+      errors.push("Intro/outro cards must leave at least 1 second of clip content.");
+    }
+  }
+  if (draft.musicVolume != null && (!finite(draft.musicVolume) || draft.musicVolume < 0 || draft.musicVolume > 1)) {
+    errors.push("Music volume must be between 0 and 1.");
+  }
+  for (const [label, value] of [["music_fade_in_seconds", draft.musicFadeInSeconds], ["music_fade_out_seconds", draft.musicFadeOutSeconds]] as const) {
+    if (value != null && (!finite(value) || value < 0 || value > 3)) errors.push(`${label} must be between 0 and 3 seconds.`);
+  }
+  if (draft.musicUrl != null && draft.musicUrl.trim().length > 2048) {
+    errors.push("Music URL must be at most 2048 characters.");
+  }
+  if (draft.generatedPlacements != null) {
+    if (!Array.isArray(draft.generatedPlacements) || draft.generatedPlacements.length > 8) {
+      errors.push("A maximum of 8 generated placements is allowed.");
+    } else {
+      const sorted = [...draft.generatedPlacements].sort((a, b) => a.start - b.start);
+      let previousEnd = -Infinity;
+      for (const placement of sorted) {
+        if (!Number.isInteger(placement.visual_index) || placement.visual_index < 0) {
+          errors.push("Generated placement visual_index must be a non-negative integer.");
+          break;
+        }
+        if (!finite(placement.start) || !finite(placement.end) || placement.start < 0 || placement.end <= placement.start) {
+          errors.push("Generated placement end must be after its start.");
+          break;
+        }
+        if (trimValid && placement.end > trimEnd - trimStart + 0.05) {
+          errors.push("Generated placement must end within the trimmed clip.");
+          break;
+        }
+        if (placement.start < previousEnd) {
+          errors.push("Generated placements must not overlap.");
+          break;
+        }
+        previousEnd = placement.end;
+      }
+    }
+  }
   return errors;
 }
 
@@ -330,6 +386,21 @@ export function phase2FieldsFromPayload(settings: ClipEditPayload): Partial<Clip
   if (settings.audio_loudness_target !== undefined) fields.audioLoudnessTarget = settings.audio_loudness_target;
   if (settings.audio_noise_reduction !== undefined) fields.audioNoiseReduction = settings.audio_noise_reduction;
   if (settings.broll_placements !== undefined) fields.brollPlacements = settings.broll_placements;
+  if (settings.editing_preset != null) fields.editingPreset = settings.editing_preset;
+  if (settings.zoom_intensity != null) fields.zoomIntensity = settings.zoom_intensity;
+  if (settings.callouts_enabled != null) fields.calloutsEnabled = settings.callouts_enabled;
+  if (settings.callout_text != null) fields.calloutText = settings.callout_text;
+  if (settings.brand_intro_text != null) fields.brandIntroText = settings.brand_intro_text;
+  if (settings.brand_outro_text != null) fields.brandOutroText = settings.brand_outro_text;
+  if (settings.brand_intro_seconds != null) fields.brandIntroSeconds = settings.brand_intro_seconds;
+  if (settings.brand_outro_seconds != null) fields.brandOutroSeconds = settings.brand_outro_seconds;
+  if (settings.remove_pauses != null) fields.removePauses = settings.remove_pauses;
+  if (settings.audio_clarity != null) fields.audioClarity = settings.audio_clarity;
+  if (settings.music_volume != null) fields.musicVolume = settings.music_volume;
+  if (settings.music_ducking != null) fields.musicDucking = settings.music_ducking;
+  if (settings.music_fade_in_seconds != null) fields.musicFadeInSeconds = settings.music_fade_in_seconds;
+  if (settings.music_fade_out_seconds != null) fields.musicFadeOutSeconds = settings.music_fade_out_seconds;
+  if (settings.generated_placements != null) fields.generatedPlacements = settings.generated_placements;
   return fields;
 }
 
@@ -398,6 +469,22 @@ export function toClipEditPayload(draft: ClipEditDraft, clipDuration: number, ex
     ...(draft.audioLoudnessTarget !== undefined ? { audio_loudness_target: draft.audioLoudnessTarget } : {}),
     ...(draft.audioNoiseReduction !== undefined ? { audio_noise_reduction: draft.audioNoiseReduction } : {}),
     ...(brollPlacements !== undefined ? { broll_placements: brollPlacements } : {}),
+    ...(draft.editingPreset != null ? { editing_preset: draft.editingPreset } : {}),
+    ...(draft.zoomIntensity != null ? { zoom_intensity: draft.zoomIntensity } : {}),
+    ...(draft.calloutsEnabled != null ? { callouts_enabled: draft.calloutsEnabled } : {}),
+    ...(draft.calloutText != null ? { callout_text: draft.calloutText } : {}),
+    ...(draft.brandIntroText != null ? { brand_intro_text: draft.brandIntroText } : {}),
+    ...(draft.brandOutroText != null ? { brand_outro_text: draft.brandOutroText } : {}),
+    ...(draft.brandIntroSeconds != null ? { brand_intro_seconds: draft.brandIntroSeconds } : {}),
+    ...(draft.brandOutroSeconds != null ? { brand_outro_seconds: draft.brandOutroSeconds } : {}),
+    ...(draft.removePauses != null ? { remove_pauses: draft.removePauses } : {}),
+    ...(draft.audioClarity != null ? { audio_clarity: draft.audioClarity } : {}),
+    ...(draft.musicUrl?.trim() ? { music_url: draft.musicUrl.trim() } : {}),
+    ...(draft.musicVolume != null ? { music_volume: draft.musicVolume } : {}),
+    ...(draft.musicDucking != null ? { music_ducking: draft.musicDucking } : {}),
+    ...(draft.musicFadeInSeconds != null ? { music_fade_in_seconds: draft.musicFadeInSeconds } : {}),
+    ...(draft.musicFadeOutSeconds != null ? { music_fade_out_seconds: draft.musicFadeOutSeconds } : {}),
+    ...(draft.generatedPlacements !== undefined ? { generated_placements: draft.generatedPlacements } : {}),
     ...(exportPreset ? { export_preset: exportPreset } : {}),
   };
 }

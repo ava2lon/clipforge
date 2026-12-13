@@ -41,6 +41,15 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     delete workerSettings.brand_logo_filename;
     delete persistedSettings.brand_logo_url;
     delete persistedSettings.brand_logo_filename;
+    // Background-music signed URLs are staged once by the backend and must
+    // never be persisted in Supabase settings or returned to the browser.
+    delete persistedSettings.music_url;
+    if (workerSettings.music_url !== undefined) {
+      if (typeof workerSettings.music_url !== "string" || workerSettings.music_url.length > 2048) {
+        return NextResponse.json({ error: "music_url must be a string of at most 2048 characters." }, { status: 400 });
+      }
+      if (!workerSettings.music_url.trim()) delete workerSettings.music_url;
+    }
     const savedBrandKit = user.user_metadata?.clipforge_brand_kit;
     const logoPath = savedBrandKit && typeof savedBrandKit === "object"
       ? (savedBrandKit as Record<string, unknown>).logoPath

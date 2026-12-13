@@ -226,7 +226,7 @@ async function studioRequest<T>(path: string, init: RequestInit = {}, timeoutMs?
   throw new Error("Ava2lon Studio request failed after retry attempts.");
 }
 
-export interface BrollAssetSubmission { url: string; keywords: string[]; }
+export interface BrollAssetSubmission { url: string; keywords: string[]; topics?: string[]; source?: string; license?: string; }
 
 export function submitAutoClipJob(
   mediaUrl: string,
@@ -385,6 +385,22 @@ export interface StudioClipEditSettings {
   audio_noise_reduction?: boolean;
   broll_placements?: StudioBrollPlacement[] | null;
   export_preset?: string | null;
+  editing_preset?: string;
+  zoom_intensity?: number;
+  callouts_enabled?: boolean;
+  callout_text?: string;
+  brand_intro_text?: string;
+  brand_outro_text?: string;
+  brand_intro_seconds?: number;
+  brand_outro_seconds?: number;
+  remove_pauses?: boolean;
+  audio_clarity?: boolean;
+  music_url?: string;
+  music_volume?: number;
+  music_ducking?: boolean;
+  music_fade_in_seconds?: number;
+  music_fade_out_seconds?: number;
+  generated_placements?: Array<{ visual_index: number; start: number; end: number }> | null;
 }
 
 export interface StudioClipEditStatus {
@@ -488,4 +504,101 @@ export function regenerateStudioClipMetadata(
     method: "POST",
     body: JSON.stringify({ job_id: workerJobId, filename, ...payload }),
   }, 30_000);
+}
+
+
+export interface StudioProductionSuggestion {
+  asset_index: number;
+  start: number;
+  end: number;
+  duration: number;
+  matched_terms?: string[];
+  matched_caption?: string;
+  explanation?: string;
+  scene_aligned?: boolean;
+  source?: string;
+  license?: string;
+}
+
+export interface StudioProductionSuggestResult {
+  job_id: string;
+  filename: string;
+  topics?: string[];
+  suggestions: StudioProductionSuggestion[];
+  skipped: Array<{ asset_index: number; reason: string }>;
+  pause_cuts?: Array<{ start: number; end: number; removed_seconds: number }>;
+  pause_seconds_removable?: number;
+  callout_text_suggestion?: string | null;
+}
+
+export function suggestStudioProduction(
+  workerJobId: string,
+  filename: string,
+): Promise<StudioProductionSuggestResult> {
+  return studioRequest<StudioProductionSuggestResult>("/production/suggest", {
+    method: "POST",
+    body: JSON.stringify({ job_id: workerJobId, filename }),
+  }, 30_000);
+}
+
+export interface StudioGeneratedVisualRecord {
+  visual_index: number;
+  filename?: string;
+  clip_name?: string;
+  moment_seconds?: number;
+  prompt?: string;
+  style?: string | null;
+  context_excerpt?: string;
+  provider?: string | null;
+  model?: string | null;
+  cost_usd?: number | null;
+  source?: string;
+  license?: string;
+  created_at?: number;
+}
+
+export interface StudioGeneratedVisualResult {
+  visual_index: number;
+  filename: string;
+  metadata: StudioGeneratedVisualRecord;
+  model_usage?: Record<string, unknown>;
+}
+
+export function generateStudioVisual(
+  workerJobId: string,
+  filename: string,
+  payload: { prompt?: string; moment_seconds?: number; style?: string },
+): Promise<StudioGeneratedVisualResult> {
+  return studioRequest<StudioGeneratedVisualResult>("/generated-visual", {
+    method: "POST",
+    body: JSON.stringify({ job_id: workerJobId, filename, ...payload }),
+  }, 120_000);
+}
+
+export function listStudioGeneratedVisuals(
+  workerJobId: string,
+): Promise<{ job_id: string; visuals: StudioGeneratedVisualRecord[] }> {
+  return studioRequest<{ job_id: string; visuals: StudioGeneratedVisualRecord[] }>(
+    `/generated-visuals/${encodeURIComponent(workerJobId)}`,
+    { method: "GET" },
+    30_000,
+  );
+}
+
+export async function downloadStudioGeneratedVisual(
+  workerJobId: string,
+  visualIndex: number,
+  signal?: AbortSignal,
+): Promise<Response> {
+  if (!Number.isInteger(visualIndex) || visualIndex < 0) {
+    throw new Error("Invalid generated visual index.");
+  }
+  const { apiKey } = studioConfig();
+  const path = `/generated-visual/${encodeURIComponent(workerJobId)}/${visualIndex}`;
+  return fetchStudioBinary(
+    path,
+    { "X-API-Key": apiKey, "Accept": "image/png" },
+    STUDIO_CLIP_TRANSFER_TIMEOUT_MS,
+    signal,
+  );
 }
