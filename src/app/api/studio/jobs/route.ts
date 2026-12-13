@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { clientJobId?: string; projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }>; targetDurationSeconds?: number; minClipSeconds?: number; maxClipSeconds?: number; maxClips?: number; audience?: string; tone?: string };
+  let body: { clientJobId?: string; projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }>; brollLicense?: string; targetDurationSeconds?: number; minClipSeconds?: number; maxClipSeconds?: number; maxClips?: number; audience?: string; tone?: string };
   try {
     body = await request.json();
   } catch {
@@ -157,7 +157,11 @@ export async function POST(request: NextRequest) {
     sourceUrl = signedAsset.signedUrl;
   }
 
-  const brollAssetsForStudio: Array<{ url: string; keywords: string[] }> = [];
+  const brollLicense = typeof body.brollLicense === "string" ? body.brollLicense.trim().slice(0, 120) : "";
+  if (body.brollLicense !== undefined && (typeof body.brollLicense !== "string" || body.brollLicense.length > 120)) {
+    return NextResponse.json({ error: "B-roll licence note must be a string of at most 120 characters." }, { status: 400 });
+  }
+  const brollAssetsForStudio: Array<{ url: string; keywords: string[]; source?: string; license?: string }> = [];
   for (const asset of brollAssets) {
     const storagePath = asset?.storagePath?.trim() || "";
     const keywords = Array.isArray(asset?.keywords)
@@ -177,7 +181,9 @@ export async function POST(request: NextRequest) {
       console.error("Failed to sign B-roll asset for Studio:", brollSigningError);
       return NextResponse.json({ error: "Could not create a temporary B-roll URL." }, { status: 500 });
     }
-    brollAssetsForStudio.push({ url: signedBroll.signedUrl, keywords });
+    brollAssetsForStudio.push(brollLicense
+      ? { url: signedBroll.signedUrl, keywords, source: "user-upload", license: brollLicense }
+      : { url: signedBroll.signedUrl, keywords });
   }
 
   let admin: ReturnType<typeof createAdminClient>;
