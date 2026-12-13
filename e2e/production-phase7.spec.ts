@@ -61,7 +61,7 @@ test("Phase 7 fields emit only when defined and validate ranges", () => {
     { visual_index: 0, start: 1, end: 3 },
     { visual_index: 0, start: 2, end: 4 },
   ] }, 28).join(" ")).toMatch(/must not overlap/);
-  expect(validateClipEditDraft({ ...production, brandIntroSeconds: 3, brandOutroText: "Bye", brandOutroSeconds: 3 }, 28).join(" ")).toMatch(/leave at least 1 second/);
+  expect(validateClipEditDraft({ ...production, trimEnd: 5, brandIntroSeconds: 3, brandOutroText: "Bye", brandOutroSeconds: 3 }, 28).join(" ")).toMatch(/leave at least 1 second/);
 });
 
 test("music_url is emitted trimmed and omitted when blank; saved settings hydrate Phase 7 fields", () => {
