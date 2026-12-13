@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, PointerEvent as ReactPointerEvent, SetStateAction } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Plus, Scissors, Sparkles, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, Download, Loader2, Pause, Play, Plus, Scissors, Search, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-import type { ClipEditDraft, EditState, SavedEdit, StudioManifest, StudioManifestCaption, StudioManifestClip } from "./types";
-import { parseStudioManifest, toClipEditPayload } from "./adapters/clip-edit-adapter";
+import type { BrollPlacement, ClipEditDraft, EditState, SavedEdit, StudioManifest, StudioManifestCaption, StudioManifestClip } from "./types";
+import { parseStudioManifest, phase2FieldsFromPayload, toClipEditPayload, validateClipEditDraft } from "./adapters/clip-edit-adapter";
+import { activeCaptionIndex, captionGroupAround, formatTimestamp, searchCaptionIndexes, timeAtFraction } from "./timeline";
 import { useEditRenderStatus } from "./hooks/use-edit-render-status";
 import { useEditorBrandDefaults } from "@/features/brand-kit/use-editor-brand-defaults";
 import { EXPORT_PRESETS, getExportPreset } from "./export-presets";
@@ -54,8 +55,18 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     brandPrimaryColor: "#080b12",
     brandAccentColor: "#FDE047",
     brandFontFamily: "Arial",
+    reframingMode: "auto",
+    reframingFocusX: 0.5,
+    reframingFocusY: 0.5,
+    captionFontScale: 1,
+    captionTextColor: null,
+    captionBackgroundColor: null,
+    audioCleanup: null,
+    audioLoudnessTarget: -16,
+    audioNoiseReduction: true,
+    brollPlacements: null,
   });
-  const { trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition, transition, transitionDuration, brandTemplate, brandPrimaryColor, brandAccentColor, brandFontFamily } = draft;
+  const { trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition, transition, transitionDuration, brandTemplate, brandPrimaryColor, brandAccentColor, brandFontFamily, reframingMode, reframingFocusX, reframingFocusY, captionFontScale, captionTextColor, captionBackgroundColor, audioCleanup, audioLoudnessTarget, audioNoiseReduction, brollPlacements } = draft;
   const setTrimStart = (value: SetStateAction<number>) => updateDraftField(setDraft, "trimStart", value);
   const setTrimEnd = (value: SetStateAction<number>) => updateDraftField(setDraft, "trimEnd", value);
   const setCaptions = (value: SetStateAction<StudioManifestCaption[]>) => updateDraftField(setDraft, "captions", value);
@@ -68,8 +79,20 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const setBrandPrimaryColor = (value: string) => updateDraftField(setDraft, "brandPrimaryColor", value);
   const setBrandAccentColor = (value: string) => updateDraftField(setDraft, "brandAccentColor", value);
   const setBrandFontFamily = (value: ClipEditDraft["brandFontFamily"]) => updateDraftField(setDraft, "brandFontFamily", value);
+  const setReframingMode = (value: ClipEditDraft["reframingMode"]) => updateDraftField(setDraft, "reframingMode", value);
+  const setReframingFocusX = (value: number) => updateDraftField(setDraft, "reframingFocusX", value);
+  const setReframingFocusY = (value: number) => updateDraftField(setDraft, "reframingFocusY", value);
+  const setCaptionFontScale = (value: number) => updateDraftField(setDraft, "captionFontScale", value);
+  const setCaptionTextColor = (value: string | null) => updateDraftField(setDraft, "captionTextColor", value);
+  const setCaptionBackgroundColor = (value: string | null) => updateDraftField(setDraft, "captionBackgroundColor", value);
+  const setAudioCleanup = (value: boolean | null) => updateDraftField(setDraft, "audioCleanup", value);
+  const setAudioLoudnessTarget = (value: number) => updateDraftField(setDraft, "audioLoudnessTarget", value);
+  const setAudioNoiseReduction = (value: boolean) => updateDraftField(setDraft, "audioNoiseReduction", value);
+  const setBrollPlacements = (value: BrollPlacement[] | null) => updateDraftField(setDraft, "brollPlacements", value);
   const [playing, setPlaying] = useState(false);
   const [selectedCaption, setSelectedCaption] = useState(0);
+  const [transcriptQuery, setTranscriptQuery] = useState("");
+  const [showSafeAreas, setShowSafeAreas] = useState(true);
   const [mobilePanel, setMobilePanel] = useState<"transcript" | "settings" | null>(null);
   const [saving, setSaving] = useState(false);
   const [rendering, setRendering] = useState(false);
@@ -80,11 +103,14 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [selectedExportPreset, setSelectedExportPreset] = useState<string>("tiktok");
   const { defaults: brandDefaults, loaded: brandDefaultsLoaded } = useEditorBrandDefaults();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
   const handleRenderStatus = useCallback((next: EditState) => setEditState(next), []);
   const renderPollingError = useEditRenderStatus({ jobId, editState, onUpdate: handleRenderStatus });
   const currentDraft: ClipEditDraft = {
     trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition,
     transition, transitionDuration, brandTemplate, brandPrimaryColor, brandAccentColor, brandFontFamily,
+    reframingMode, reframingFocusX, reframingFocusY, captionFontScale, captionTextColor,
+    captionBackgroundColor, audioCleanup, audioLoudnessTarget, audioNoiseReduction, brollPlacements,
   };
   const currentDraftFingerprint = editDraftFingerprint(currentDraft);
   const isDirty = savedDraftFingerprint !== currentDraftFingerprint;
@@ -153,6 +179,14 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const clipUrl = clip
     ? `/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clip.name)}`
     : "";
+  const validationErrors = clip ? validateClipEditDraft(currentDraft, duration || clip.duration) : [];
+  const transcriptMatches = searchCaptionIndexes(captions, transcriptQuery);
+  const visibleCaptionEntries = transcriptQuery.trim()
+    ? transcriptMatches.map((index) => ({ caption: captions[index], index }))
+    : captions.map((caption, index) => ({ caption, index }));
+  const activeCaptionIdx = activeCaptionIndex(captions, currentTime);
+  const previewCaptionGroup = captionGroupAround(captions, activeCaptionIdx);
+  const captionSafeOffset = aspectRatio === "16:9" ? 8 : aspectRatio === "1:1" ? 10 : 15;
 
   useEffect(() => {
     if (!clip) return;
@@ -168,6 +202,17 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setBrandDefaultsApplied(false);
     setTransition("fade");
     setTransitionDuration(0.5);
+    setReframingMode("auto");
+    setReframingFocusX(0.5);
+    setReframingFocusY(0.5);
+    setCaptionFontScale(1);
+    setCaptionTextColor(null);
+    setCaptionBackgroundColor(null);
+    setAudioCleanup(null);
+    setAudioLoudnessTarget(-16);
+    setAudioNoiseReduction(true);
+    setBrollPlacements(null);
+    setTranscriptQuery("");
     setPlaying(false);
   }, [clip?.name]);
 
@@ -207,6 +252,17 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         setBrandPrimaryColor(saved.settings.brand_primary_color || "#080b12");
         setBrandAccentColor(saved.settings.brand_accent_color || "#FDE047");
         setBrandFontFamily(saved.settings.brand_font_family || "Arial");
+        const phase2 = phase2FieldsFromPayload(saved.settings);
+        if (phase2.reframingMode !== undefined) setReframingMode(phase2.reframingMode);
+        if (phase2.reframingFocusX !== undefined) setReframingFocusX(phase2.reframingFocusX);
+        if (phase2.reframingFocusY !== undefined) setReframingFocusY(phase2.reframingFocusY);
+        if (phase2.captionFontScale !== undefined) setCaptionFontScale(phase2.captionFontScale);
+        if (phase2.captionTextColor !== undefined) setCaptionTextColor(phase2.captionTextColor);
+        if (phase2.captionBackgroundColor !== undefined) setCaptionBackgroundColor(phase2.captionBackgroundColor);
+        if (phase2.audioCleanup !== undefined) setAudioCleanup(phase2.audioCleanup);
+        if (phase2.audioLoudnessTarget !== undefined) setAudioLoudnessTarget(phase2.audioLoudnessTarget);
+        if (phase2.audioNoiseReduction !== undefined) setAudioNoiseReduction(phase2.audioNoiseReduction);
+        if (phase2.brollPlacements !== undefined) setBrollPlacements(phase2.brollPlacements);
         setEditState(saved);
         setSavedDraftFingerprint(editDraftFingerprint({
           trimStart: saved.settings.trim_start,
@@ -221,6 +277,16 @@ export function StudioEditor({ jobId }: { jobId: string }) {
           brandPrimaryColor: saved.settings.brand_primary_color || "#080b12",
           brandAccentColor: saved.settings.brand_accent_color || "#FDE047",
           brandFontFamily: saved.settings.brand_font_family || "Arial",
+          reframingMode: phase2.reframingMode ?? "auto",
+          reframingFocusX: phase2.reframingFocusX ?? 0.5,
+          reframingFocusY: phase2.reframingFocusY ?? 0.5,
+          captionFontScale: phase2.captionFontScale ?? 1,
+          captionTextColor: phase2.captionTextColor ?? null,
+          captionBackgroundColor: phase2.captionBackgroundColor ?? null,
+          audioCleanup: phase2.audioCleanup ?? null,
+          audioLoudnessTarget: phase2.audioLoudnessTarget ?? -16,
+          audioNoiseReduction: phase2.audioNoiseReduction ?? true,
+          brollPlacements: phase2.brollPlacements ?? null,
         }));
       })
       .catch((cause) => {
@@ -323,12 +389,34 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setSelectedCaption((index) => Math.max(0, Math.min(index, captions.length - 2)));
   };
 
+  const setTrimToSelectedCaption = (which: "in" | "out") => {
+    const caption = captions[selectedCaption];
+    if (!caption) return;
+    setBoundary(which, which === "in" ? caption.start : caption.end);
+  };
+
+  const startTrimDrag = (which: "in" | "out") => (event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const bounds = timelineRef.current?.getBoundingClientRect();
+    if (!bounds || bounds.width <= 0) return;
+    const move = (pointer: PointerEvent) => {
+      setBoundary(which, timeAtFraction((pointer.clientX - bounds.left) / bounds.width, duration || clip?.duration || 0));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
   const saveEditedClip = async () => {
     if (!clip || saving) return;
     setSaving(true);
     setError(null);
     try {
-      const settings = toClipEditPayload(currentDraft, duration || clip.duration);
+      const settings = toClipEditPayload(currentDraft, duration || clip.duration, getExportPreset(selectedExportPreset)?.id ?? null);
       const response = await fetch(
         `/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clip.name)}/edits`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) },
@@ -425,7 +513,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         </div>
         <div className="flex flex-wrap gap-2">
           <a href={`${clipUrl}?download=1`} className="inline-flex items-center gap-2 rounded-md border border-neutral-700 px-3 py-2 text-sm text-neutral-200 hover:border-neutral-500"><Download className="h-4 w-4" />Original clip</a>
-          <Button onClick={saveEditedClip} disabled={saving || !isDirty || trimEnd - trimStart < 0.25} variant="outline">
+          <Button onClick={saveEditedClip} disabled={saving || !isDirty || trimEnd - trimStart < 0.25 || validationErrors.length > 0} variant="outline">
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             Save changes
           </Button>
@@ -440,6 +528,14 @@ export function StudioEditor({ jobId }: { jobId: string }) {
       {renderPollingError && <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">{renderPollingError}</div>}
       {renderSubmissionUncertain && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-200"><span>Render outcome is unconfirmed. Check status before retrying.</span><Button size="sm" variant="outline" onClick={recheckRenderStatus} disabled={rendering}>Recheck status</Button></div>}
       {isDirty && <p role="status" className="text-xs text-amber-300">Unsaved changes — save before rendering or leaving this editor.</p>}
+      {validationErrors.length > 0 && (
+        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-300">
+          <p className="font-medium">This edit cannot be saved yet:</p>
+          <ul className="mt-1 list-inside list-disc">
+            {validationErrors.map((message) => <li key={message}>{message}</li>)}
+          </ul>
+        </div>
+      )}
 
       <div className="mb-3 flex gap-2 xl:hidden">
         <Button size="sm" variant={mobilePanel === "transcript" ? "default" : "outline"} onClick={() => setMobilePanel(mobilePanel === "transcript" ? null : "transcript")} aria-expanded={mobilePanel === "transcript"}>
@@ -454,11 +550,28 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         <aside className={`order-2 space-y-4 xl:order-1 ${mobilePanel === "transcript" ? "fixed inset-x-3 top-24 bottom-4 z-50 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-950 p-3 shadow-2xl" : "hidden xl:block"}`}>
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
             <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-sm font-semibold text-white">Editable word-level transcript</h2><Button type="button" size="sm" variant="ghost" className="xl:hidden" onClick={() => setMobilePanel(null)}>Close</Button></div>
+            <label className="mb-3 flex items-center gap-2 rounded-md border border-neutral-800 bg-neutral-900 px-2">
+              <Search className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden />
+              <input
+                type="search"
+                value={transcriptQuery}
+                onChange={(event) => setTranscriptQuery(event.target.value)}
+                placeholder="Search transcript words"
+                aria-label="Search transcript"
+                className="w-full bg-transparent py-2 text-sm text-neutral-100 outline-none placeholder:text-neutral-600"
+              />
+            </label>
+            {transcriptQuery.trim() && (
+              <p role="status" className="mb-2 text-[11px] text-neutral-400">
+                {transcriptMatches.length} matching word{transcriptMatches.length === 1 ? "" : "s"} — select a row to seek and edit it.
+              </p>
+            )}
             {captions.length ? (
               <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
-                {captions.map((caption, index) => (
+                {visibleCaptionEntries.length === 0 && <p className="text-xs text-neutral-500">No transcript words match “{transcriptQuery.trim()}”.</p>}
+                {visibleCaptionEntries.map(({ caption, index }) => (
                   <div key={`${caption.start}-${index}`} className={`grid grid-cols-[2.8rem_4rem_4rem_minmax(0,1fr)] items-center gap-2 rounded-md border p-2 ${selectedCaption === index ? "border-emerald-500/50 bg-emerald-500/5" : "border-neutral-800"}`}>
-                    <button type="button" onClick={() => { setSelectedCaption(index); seek(caption.start); }} className="text-left font-mono text-[10px] text-neutral-500">Word {index + 1}</button>
+                    <button type="button" onClick={() => { setSelectedCaption(index); seek(caption.start); }} className="text-left font-mono text-[10px] text-neutral-500" title={`Word ${index + 1}`}>{formatTimestamp(caption.start)}</button>
                     <input aria-label={`Caption word ${index + 1} start time`} type="number" min={0} max={duration || clip.duration} step={0.05} value={caption.start} onFocus={() => setSelectedCaption(index)} onChange={(event) => updateCaptionTiming(index, "start", Number(event.target.value))} className="w-full rounded border border-neutral-800 bg-neutral-900 px-1 py-1 text-[10px] text-neutral-300 outline-none focus:border-emerald-500" />
                     <input aria-label={`Caption word ${index + 1} end time`} type="number" min={0} max={duration || clip.duration} step={0.05} value={caption.end} onFocus={() => setSelectedCaption(index)} onChange={(event) => updateCaptionTiming(index, "end", Number(event.target.value))} className="w-full rounded border border-neutral-800 bg-neutral-900 px-1 py-1 text-[10px] text-neutral-300 outline-none focus:border-emerald-500" />
                     <input aria-label={`Caption word ${index + 1} text`} maxLength={100} value={caption.text} onFocus={() => setSelectedCaption(index)} onChange={(event) => updateCaption(index, event.target.value)} className="w-full rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-emerald-500" />
@@ -472,7 +585,10 @@ export function StudioEditor({ jobId }: { jobId: string }) {
             <div className="space-y-2">
               {manifest.clips.map((item, index) => (
                 <div key={item.name} className={`rounded-lg border p-3 transition-colors ${index === selectedIndex ? "border-emerald-500/60 bg-emerald-500/10" : "border-neutral-800 bg-neutral-900/50 hover:border-neutral-600"}`}>
-                  <button type="button" onClick={() => setSelectedIndex(index)} className="w-full text-left">
+                  <button type="button" onClick={() => {
+                    if (index !== selectedIndex && isDirty && !window.confirm("You have unsaved changes to the current clip. Switch clips and discard them?")) return;
+                    setSelectedIndex(index);
+                  }} className="w-full text-left">
                     <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium text-neutral-100">{item.name}</span><span className="font-mono text-xs text-emerald-300">{Math.round(item.virality_score ?? item.score ?? 0)}/100</span></div>
                     <p className="mt-1 line-clamp-2 text-xs text-neutral-400">{item.transcript || "Transcript unavailable"}</p>
                     <p className="mt-2 text-[10px] text-neutral-500">{Number(item.duration || 0).toFixed(1)} seconds</p>
@@ -523,12 +639,41 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                   onTimeUpdate={onTimeUpdate}
                   onPlay={() => setPlaying(true)}
                   onPause={() => setPlaying(false)}
+                  style={reframingMode === "manual" ? { objectPosition: `${(reframingFocusX ?? 0.5) * 100}% ${(reframingFocusY ?? 0.5) * 100}%` } : undefined}
                 />
+                {showSafeAreas && (
+                  <>
+                    <div aria-hidden className="pointer-events-none absolute inset-0 border border-dashed border-white/25" />
+                    <div aria-hidden className="pointer-events-none absolute inset-x-0 border-t border-dashed border-amber-300/50" style={{ bottom: `${captionSafeOffset}%` }} />
+                  </>
+                )}
+                {reframingMode === "manual" && (
+                  <div aria-hidden className="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-emerald-300 bg-emerald-400/30" style={{ left: `${(reframingFocusX ?? 0.5) * 100}%`, top: `${(reframingFocusY ?? 0.5) * 100}%` }} />
+                )}
+                {previewCaptionGroup.length > 0 && (
+                  <div aria-hidden className="pointer-events-none absolute inset-x-[6%] flex flex-wrap justify-center gap-[0.22em] rounded-2xl px-3 py-2 text-center font-black" style={{
+                    ...(captionPosition === "top" ? { top: "12%" } : captionPosition === "center" ? { top: "50%", transform: "translateY(-50%)" } : { bottom: `${captionSafeOffset}%` }),
+                    fontSize: `calc(clamp(14px, 3vw, 32px) * ${captionFontScale ?? 1})`,
+                    background: captionBackgroundColor ?? (captionStyle === "minimal" ? "transparent" : "rgba(0,0,0,0.58)"),
+                    color: captionTextColor ?? "#fff",
+                    textShadow: "0 2px 10px rgba(0,0,0,0.95)",
+                  }}>
+                    {previewCaptionGroup.map((word, wordIndex) => {
+                      const isActive = currentTime >= word.start && currentTime < word.end;
+                      return <span key={`${word.start}-${wordIndex}`} style={isActive ? { color: brandAccentColor } : undefined}>{word.text}</span>;
+                    })}
+                  </div>
+                )}
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-800 bg-neutral-950 p-3">
-              <div className="text-xs text-neutral-400">Source preview · approximate {aspectRatio} output crop · {currentTime.toFixed(2)}s / {(duration || clip.duration).toFixed(2)}s</div>
+              <div className="text-xs text-neutral-400">Source preview · approximate {aspectRatio} output crop · {currentTime.toFixed(2)}s / {(duration || clip.duration).toFixed(2)}s{clip.render ? ` · renders at ${clip.render.width}×${clip.render.height} · ${clip.render.fps}fps` : ""}</div>
+              <label className="flex items-center gap-2 text-xs text-neutral-300">
+                <input type="checkbox" checked={showSafeAreas} onChange={(event) => setShowSafeAreas(event.target.checked)} className="accent-emerald-500" />
+                Safe-area guides
+              </label>
               <Button size="sm" variant="outline" onClick={togglePlayback}>{playing ? <Pause className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}{playing ? "Pause" : "Play selection"}</Button>
+              <p className="basis-full text-[11px] text-neutral-500">Caption, reframing and fade previews are approximations{reframingMode === "auto" ? "; auto reframing tracks the speaker in the final render" : ""}. The downloaded MP4 is rendered by the backend from the saved settings.</p>
             </div>
           </div>
 
@@ -548,15 +693,17 @@ export function StudioEditor({ jobId }: { jobId: string }) {
           <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-white">Caption timeline</h2>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={addCaptionAtPlayhead}><Plus className="mr-1 h-3.5 w-3.5" />Add word</Button>
                 <Button size="sm" variant="outline" disabled={!captions.length} onClick={removeSelectedCaption}><Trash2 className="mr-1 h-3.5 w-3.5" />Remove selected</Button>
+                <Button size="sm" variant="outline" disabled={!captions.length} onClick={() => setTrimToSelectedCaption("in")}>Set in to selected word</Button>
+                <Button size="sm" variant="outline" disabled={!captions.length} onClick={() => setTrimToSelectedCaption("out")}>Set out to selected word</Button>
               </div>
             </div>
             <div className="mb-2 flex justify-between font-mono text-[10px] text-neutral-500">
               <span>0.00s</span><span>{((duration || clip.duration) / 2).toFixed(2)}s</span><span>{(duration || clip.duration).toFixed(2)}s</span>
             </div>
-            <div className="relative h-16 overflow-hidden rounded-md border border-neutral-800 bg-neutral-900" onClick={(event) => {
+            <div ref={timelineRef} className="relative h-16 touch-none overflow-hidden rounded-md border border-neutral-800 bg-neutral-900" onClick={(event) => {
               const bounds = event.currentTarget.getBoundingClientRect();
               const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
               seek(fraction * (duration || clip.duration));
@@ -581,8 +728,49 @@ export function StudioEditor({ jobId }: { jobId: string }) {
               <div className="pointer-events-none absolute inset-y-0 z-10 w-px bg-white" style={{ left: `${((currentTime / (duration || clip.duration)) * 100)}%` }}>
                 <div className="absolute -left-1 top-0 h-2 w-2 rounded-full bg-white" />
               </div>
+              <button
+                type="button"
+                aria-label="Drag trim in point"
+                title="Drag to move the in point"
+                onPointerDown={startTrimDrag("in")}
+                onClick={(event) => event.stopPropagation()}
+                className="absolute inset-y-0 z-20 w-3 -translate-x-1/2 cursor-ew-resize rounded-sm bg-emerald-400/80 hover:bg-emerald-300"
+                style={{ left: `${(trimStart / (duration || clip.duration)) * 100}%` }}
+              />
+              <button
+                type="button"
+                aria-label="Drag trim out point"
+                title="Drag to move the out point"
+                onPointerDown={startTrimDrag("out")}
+                onClick={(event) => event.stopPropagation()}
+                className="absolute inset-y-0 z-20 w-3 -translate-x-1/2 cursor-ew-resize rounded-sm bg-emerald-400/80 hover:bg-emerald-300"
+                style={{ left: `${(trimEnd / (duration || clip.duration)) * 100}%` }}
+              />
             </div>
-            <p className="mt-2 text-[10px] text-neutral-500">Select a word block to seek and edit its timing below. Click empty track space to move the playhead.</p>
+            <label className="mt-3 block space-y-1 text-xs text-neutral-400">Playhead · {formatTimestamp(currentTime)}
+              <input aria-label="Playhead" type="range" min={0} max={duration || clip.duration} step={0.05} value={Math.min(currentTime, duration || clip.duration)} onChange={(event) => seek(Number(event.target.value))} className="w-full accent-white" />
+            </label>
+            <p className="mt-2 text-[10px] text-neutral-500">Select a word block to seek and edit its timing. Click empty track space to move the playhead, or drag the green trim handles.</p>
+            {clip.broll_placements && clip.broll_placements.length > 0 && (
+              <div className="mt-3">
+                <div className="mb-1 flex items-center justify-between text-[11px] text-neutral-400">
+                  <span>B-roll placements (automatic)</span>
+                  <span>{brollPlacements?.length === 0 ? "Disabled in this edit" : `${clip.broll_placements.length} placed`}</span>
+                </div>
+                <div className="relative h-8 overflow-hidden rounded-md border border-neutral-800 bg-neutral-900">
+                  {clip.broll_placements.map((placement, placementIndex) => {
+                    const total = duration || clip.duration;
+                    const left = Math.max(0, Math.min(100, (placement.start / total) * 100));
+                    const width = Math.max(2, Math.min(100 - left, (placement.duration / total) * 100));
+                    return (
+                      <div key={`${placement.asset_index}-${placementIndex}`} title={`B-roll asset ${placement.asset_index + 1} · ${placement.start.toFixed(2)}–${(placement.start + placement.duration).toFixed(2)}s`} className="absolute inset-y-1 overflow-hidden rounded bg-sky-600/80 px-1 text-left text-[9px] font-medium text-white" style={{ left: `${left}%`, width: `${width}%`, opacity: brollPlacements?.length === 0 ? 0.35 : 1 }}>
+                        Asset {placement.asset_index + 1}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </section>
 
           
@@ -633,7 +821,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                   </span>
                 )}
                 <span className="block text-[10px] leading-relaxed text-amber-300/80">
-                  Presets set frame shape and current renderer dimensions only. Codec, frame rate, bitrate, duration and upload compliance are not validated.
+                  Presets are validated by the backend against configured duration, file-size, frame-rate and bitrate guidance limits after rendering. Passing preset limits is not a guarantee of platform acceptance.
                 </span>
               </label>
               <label className="block space-y-1 text-xs text-neutral-400">Aspect ratio
@@ -669,8 +857,80 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                 <select value={transition} onChange={(event) => setTransition(event.target.value as typeof transition)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100"><option value="none">None</option><option value="fade">Fade</option></select>
               </label>
               {transition === "fade" && <label className="block space-y-1 text-xs text-neutral-400">Fade duration · {transitionDuration.toFixed(2)}s
-                <input type="range" min={0.25} max={1.5} step={0.25} value={transitionDuration} onChange={(event) => setTransitionDuration(Number(event.target.value))} className="w-full accent-emerald-500" />
+                <input type="range" min={0.25} max={Math.min(1.5, Math.max(0.25, (trimEnd - trimStart) / 2))} step={0.25} value={Math.min(transitionDuration, Math.min(1.5, Math.max(0.25, (trimEnd - trimStart) / 2)))} onChange={(event) => setTransitionDuration(Number(event.target.value))} className="w-full accent-emerald-500" />
               </label>}
+              <label className="block space-y-1 text-xs text-neutral-400">Reframing
+                <select value={reframingMode ?? "auto"} onChange={(event) => setReframingMode(event.target.value as NonNullable<ClipEditDraft["reframingMode"]>)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100">
+                  <option value="auto">Auto — track active speaker</option>
+                  <option value="center">Center crop</option>
+                  <option value="manual">Manual focus point</option>
+                </select>
+                <span className="block text-[10px] text-neutral-500">Auto falls back to the clip’s tracked focus, then centre. The preview only approximates auto tracking.</span>
+              </label>
+              {reframingMode === "manual" && (
+                <div className="space-y-2">
+                  <label className="block space-y-1 text-xs text-neutral-400">Focus X · {Math.round((reframingFocusX ?? 0.5) * 100)}%
+                    <input type="range" min={0} max={1} step={0.01} value={reframingFocusX ?? 0.5} onChange={(event) => setReframingFocusX(Number(event.target.value))} className="w-full accent-emerald-500" />
+                  </label>
+                  <label className="block space-y-1 text-xs text-neutral-400">Focus Y · {Math.round((reframingFocusY ?? 0.5) * 100)}%
+                    <input type="range" min={0} max={1} step={0.01} value={reframingFocusY ?? 0.5} onChange={(event) => setReframingFocusY(Number(event.target.value))} className="w-full accent-emerald-500" />
+                  </label>
+                </div>
+              )}
+              <label className="block space-y-1 text-xs text-neutral-400">Caption font size · {Math.round((captionFontScale ?? 1) * 100)}%
+                <input type="range" min={0.7} max={1.6} step={0.05} value={captionFontScale ?? 1} onChange={(event) => setCaptionFontScale(Number(event.target.value))} className="w-full accent-emerald-500" />
+              </label>
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 text-xs text-neutral-300">
+                  <input type="checkbox" checked={captionTextColor != null} onChange={(event) => setCaptionTextColor(event.target.checked ? "#ffffff" : null)} className="accent-emerald-500" />
+                  Custom caption text colour
+                </label>
+                {captionTextColor != null && (
+                  <input aria-label="Caption text color" type="color" value={captionTextColor} onChange={(event) => setCaptionTextColor(event.target.value)} className="h-9 w-full rounded border border-neutral-700 bg-neutral-900 p-1" />
+                )}
+                <label className="block space-y-1 text-xs text-neutral-400">Caption background
+                  <select value={captionBackgroundColor == null ? "template" : captionBackgroundColor === "transparent" ? "transparent" : "custom"} onChange={(event) => {
+                    const value = event.target.value;
+                    setCaptionBackgroundColor(value === "template" ? null : value === "transparent" ? "transparent" : (captionBackgroundColor && captionBackgroundColor !== "transparent" ? captionBackgroundColor : "#000000"));
+                  }} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100">
+                    <option value="template">Template default</option>
+                    <option value="transparent">Transparent</option>
+                    <option value="custom">Custom colour</option>
+                  </select>
+                </label>
+                {captionBackgroundColor != null && captionBackgroundColor !== "transparent" && (
+                  <input aria-label="Caption background color" type="color" value={captionBackgroundColor} onChange={(event) => setCaptionBackgroundColor(event.target.value)} className="h-9 w-full rounded border border-neutral-700 bg-neutral-900 p-1" />
+                )}
+              </div>
+              <label className="block space-y-1 text-xs text-neutral-400">Audio cleanup
+                <select value={audioCleanup == null ? "legacy" : audioCleanup ? "on" : "off"} onChange={(event) => setAudioCleanup(event.target.value === "legacy" ? null : event.target.value === "on")} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100">
+                  <option value="legacy">Follow clip default</option>
+                  <option value="on">On — denoise + normalize</option>
+                  <option value="off">Off — keep original audio</option>
+                </select>
+              </label>
+              {audioCleanup !== false && (
+                <>
+                  <label className="block space-y-1 text-xs text-neutral-400">Loudness target · {audioLoudnessTarget ?? -16} LUFS
+                    <input type="range" min={-24} max={-9} step={0.5} value={audioLoudnessTarget ?? -16} onChange={(event) => setAudioLoudnessTarget(Number(event.target.value))} className="w-full accent-emerald-500" />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-neutral-300">
+                    <input type="checkbox" checked={audioNoiseReduction ?? true} onChange={(event) => setAudioNoiseReduction(event.target.checked)} className="accent-emerald-500" />
+                    Noise reduction
+                  </label>
+                </>
+              )}
+              <label className="flex items-start gap-2 text-xs text-neutral-300">
+                <input type="checkbox" checked={brollPlacements?.length === 0} onChange={(event) => setBrollPlacements(event.target.checked ? [] : null)} className="mt-0.5 accent-emerald-500" />
+                <span>
+                  Disable B-roll in this edit
+                  <span className="block text-[10px] text-neutral-500">
+                    {clip.broll_placements?.length
+                      ? `${clip.broll_placements.length} automatic placement(s) on the timeline. New placements are chosen when the job is created.`
+                      : "No automatic B-roll was placed for this clip. New placements are chosen when the job is created."}
+                  </span>
+                </span>
+              </label>
             </div>
           </section>
         </aside>

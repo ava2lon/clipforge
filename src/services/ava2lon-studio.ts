@@ -349,6 +349,15 @@ export interface StudioClipEditCaption {
   text: string;
 }
 
+export interface StudioBrollPlacement {
+  asset_index: number;
+  start: number;
+  end: number;
+  source_start?: number;
+  muted?: boolean;
+  volume?: number;
+}
+
 export interface StudioClipEditSettings {
   trim_start: number;
   trim_end: number;
@@ -363,6 +372,17 @@ export interface StudioClipEditSettings {
   brand_accent_color?: string;
   brand_font_family?: "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
   brand_logo_url?: string;
+  reframing_mode?: "auto" | "center" | "manual";
+  reframing_focus_x?: number;
+  reframing_focus_y?: number;
+  caption_font_scale?: number;
+  caption_text_color?: string | null;
+  caption_background_color?: string | null;
+  audio_cleanup?: boolean | null;
+  audio_loudness_target?: number;
+  audio_noise_reduction?: boolean;
+  broll_placements?: StudioBrollPlacement[] | null;
+  export_preset?: string | null;
 }
 
 export interface StudioClipEditStatus {

@@ -27,6 +27,22 @@ export type StudioManifestClip = {
   prompt_terms_matched?: string[];
   prompt_intents?: string[];
   prompt_explanation?: string[];
+  broll_placements?: StudioManifestBrollPlacement[];
+  render?: StudioManifestRender;
+};
+
+export type StudioManifestBrollPlacement = {
+  asset_index: number;
+  start: number;
+  duration: number;
+};
+
+export type StudioManifestRender = {
+  width: number;
+  height: number;
+  fps: number;
+  aspect_ratio: string;
+  duration_seconds: number;
 };
 
 export type StudioScoreFactorDetail = {
@@ -55,6 +71,27 @@ export type ClipEditDraft = {
   brandPrimaryColor: string;
   brandAccentColor: string;
   brandFontFamily: "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
+  reframingMode?: ReframingMode;
+  reframingFocusX?: number;
+  reframingFocusY?: number;
+  captionFontScale?: number;
+  captionTextColor?: string | null;
+  captionBackgroundColor?: string | null;
+  audioCleanup?: boolean | null;
+  audioLoudnessTarget?: number;
+  audioNoiseReduction?: boolean;
+  brollPlacements?: BrollPlacement[] | null;
+};
+
+export type ReframingMode = "auto" | "center" | "manual";
+
+export type BrollPlacement = {
+  asset_index: number;
+  start: number;
+  end: number;
+  source_start?: number;
+  muted?: boolean;
+  volume?: number;
 };
 
 export type ClipEditPayload = {
@@ -70,6 +107,17 @@ export type ClipEditPayload = {
   brand_primary_color: string;
   brand_accent_color: string;
   brand_font_family: "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
+  reframing_mode?: ReframingMode;
+  reframing_focus_x?: number;
+  reframing_focus_y?: number;
+  caption_font_scale?: number;
+  caption_text_color?: string | null;
+  caption_background_color?: string | null;
+  audio_cleanup?: boolean | null;
+  audio_loudness_target?: number;
+  audio_noise_reduction?: boolean;
+  broll_placements?: BrollPlacement[] | null;
+  export_preset?: string;
 };
 
 export type EditState = {
