@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { clientJobId?: string; projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }>; targetDurationSeconds?: number; minClipSeconds?: number; maxClipSeconds?: number; maxClips?: number };
+  let body: { clientJobId?: string; projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }>; targetDurationSeconds?: number; minClipSeconds?: number; maxClipSeconds?: number; maxClips?: number; audience?: string; tone?: string };
   try {
     body = await request.json();
   } catch {
@@ -75,6 +75,12 @@ export async function POST(request: NextRequest) {
   }
   if (body.maxClips !== undefined && (!Number.isInteger(body.maxClips) || body.maxClips < 1 || body.maxClips > 20)) {
     return NextResponse.json({ error: "maxClips must be between 1 and 20." }, { status: 400 });
+  }
+  if (body.audience !== undefined && !["entrepreneurs", "business_professionals", "students", "creators", "technology", "entertainment"].includes(body.audience)) {
+    return NextResponse.json({ error: "audience must be a supported target audience." }, { status: 400 });
+  }
+  if (body.tone !== undefined && !["informative", "entertaining", "motivational", "neutral"].includes(body.tone)) {
+    return NextResponse.json({ error: "tone must be informative, entertaining, motivational, or neutral." }, { status: 400 });
   }
   if (!projectId) {
     return NextResponse.json({ error: "projectId is required." }, { status: 400 });
@@ -296,7 +302,7 @@ export async function POST(request: NextRequest) {
   let acceptedStudioJobId: string | null = null;
   try {
     const maxSourceDurationSeconds = reservedMinutes > 0 ? reservedMinutes * 60 : undefined;
-    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds, expectedStudioJobId, { targetDurationSeconds: body.targetDurationSeconds, minClipSeconds: body.minClipSeconds, maxClipSeconds: body.maxClipSeconds, maxClips: body.maxClips });
+    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds, expectedStudioJobId, { targetDurationSeconds: body.targetDurationSeconds, minClipSeconds: body.minClipSeconds, maxClipSeconds: body.maxClipSeconds, maxClips: body.maxClips, audience: body.audience as "entrepreneurs" | "business_professionals" | "students" | "creators" | "technology" | "entertainment" | undefined, tone: body.tone as "informative" | "entertaining" | "motivational" | "neutral" | undefined });
     studioAccepted = true;
     acceptedStudioJobId = studioJob.job_id;
 

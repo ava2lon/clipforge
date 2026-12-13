@@ -2,6 +2,8 @@ import type {
   BrollPlacement,
   ClipEditDraft,
   ClipEditPayload,
+  StudioClipIntelligence,
+  StudioGeneratedMetadata,
   StudioManifest,
   StudioManifestBrollPlacement,
   StudioManifestCaption,
@@ -73,6 +75,91 @@ export function parseStudioManifest(value: unknown): StudioManifest {
     const promptTerms = stringList(item.prompt_terms_matched);
     const promptIntents = stringList(item.prompt_intents);
     const promptExplanation = stringList(item.prompt_explanation);
+    const promptSynonyms = stringList(item.prompt_synonyms_matched);
+    const promptUnsupported = stringList(item.prompt_unsupported_requests);
+
+    const numberRecord = (value: unknown): Record<string, number> | undefined =>
+      isRecord(value)
+        ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => finite(entry[1])))
+        : undefined;
+    const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
+
+    let intelligence: StudioClipIntelligence | undefined;
+    if (isRecord(item.intelligence)) {
+      const raw = item.intelligence;
+      intelligence = {};
+      if (isRecord(raw.narrative)) {
+        intelligence.narrative = {
+          ...(typeof raw.narrative.type === "string" ? { type: raw.narrative.type.slice(0, 60) } : {}),
+          ...(numberRecord(raw.narrative.signals) ? { signals: numberRecord(raw.narrative.signals) } : {}),
+          ...(finite(raw.narrative.completeness_score) ? { completeness_score: clamp01(raw.narrative.completeness_score) } : {}),
+          ...(stringList(raw.narrative.completeness_issues) ? { completeness_issues: stringList(raw.narrative.completeness_issues) } : {}),
+        };
+      }
+      if (stringList(raw.topics)) intelligence.topics = stringList(raw.topics);
+      if (numberRecord(raw.audience_scores)) intelligence.audience_scores = numberRecord(raw.audience_scores);
+      if (finite(raw.confidence)) intelligence.confidence = clamp01(raw.confidence);
+      if (stringList(raw.missing_signals)) intelligence.missing_signals = stringList(raw.missing_signals);
+      if (isRecord(raw.speakers)) {
+        intelligence.speakers = {
+          ...(stringList(raw.speakers.labels) ? { labels: stringList(raw.speakers.labels) } : {}),
+          ...(finite(raw.speakers.change_count) ? { change_count: Math.max(0, Math.round(raw.speakers.change_count)) } : {}),
+          ...(typeof raw.speakers.diarization_available === "boolean" ? { diarization_available: raw.speakers.diarization_available } : {}),
+        };
+      }
+      if (isRecord(raw.visual)) {
+        intelligence.visual = {
+          ...(typeof raw.visual.available === "boolean" ? { available: raw.visual.available } : {}),
+          ...(finite(raw.visual.face_presence_ratio) ? { face_presence_ratio: clamp01(raw.visual.face_presence_ratio) } : {}),
+          ...(finite(raw.visual.mean_activity) ? { mean_activity: clamp01(raw.visual.mean_activity) } : {}),
+          ...(finite(raw.visual.samples) ? { samples: Math.max(0, Math.round(raw.visual.samples)) } : {}),
+          ...(typeof raw.visual.note === "string" ? { note: raw.visual.note.slice(0, 300) } : {}),
+          ...(typeof raw.visual.reason === "string" ? { reason: raw.visual.reason.slice(0, 300) } : {}),
+        };
+      }
+      if (isRecord(raw.platform_suitability)) {
+        intelligence.platform_suitability = {
+          ...(typeof raw.platform_suitability.aspect_ratio === "string" ? { aspect_ratio: raw.platform_suitability.aspect_ratio.slice(0, 10) } : {}),
+          ...(stringList(raw.platform_suitability.suitable_presets) ? { suitable_presets: stringList(raw.platform_suitability.suitable_presets) } : {}),
+          ...(typeof raw.platform_suitability.note === "string" ? { note: raw.platform_suitability.note.slice(0, 300) } : {}),
+        };
+      }
+      if (typeof raw.signals_note === "string") intelligence.signals_note = raw.signals_note.slice(0, 400);
+      if (!Object.keys(intelligence).length) intelligence = undefined;
+    }
+
+    let generatedMetadata: StudioGeneratedMetadata | undefined;
+    if (isRecord(item.generated_metadata)) {
+      const raw = item.generated_metadata;
+      const text = (value: unknown, limit: number) =>
+        typeof value === "string" && value.trim() ? value.slice(0, limit) : undefined;
+      generatedMetadata = {
+        ...(finite(raw.metadata_version) ? { metadata_version: raw.metadata_version } : {}),
+        ...(text(raw.title, 200) ? { title: text(raw.title, 200) } : {}),
+        ...(text(raw.hook, 300) ? { hook: text(raw.hook, 300) } : {}),
+        ...(text(raw.description, 800) ? { description: text(raw.description, 800) } : {}),
+        ...(text(raw.summary, 800) ? { summary: text(raw.summary, 800) } : {}),
+        ...(stringList(raw.topics) ? { topics: stringList(raw.topics) } : {}),
+        ...(stringList(raw.hashtags) ? { hashtags: stringList(raw.hashtags) } : {}),
+        ...(text(raw.suggested_audience, 60) ? { suggested_audience: text(raw.suggested_audience, 60) } : {}),
+        ...(text(raw.narrative_type, 60) ? { narrative_type: text(raw.narrative_type, 60) } : {}),
+        ...(text(raw.tone, 40) ? { tone: text(raw.tone, 40) } : {}),
+      };
+      if (isRecord(raw.platform_copy)) {
+        const copy: NonNullable<StudioGeneratedMetadata["platform_copy"]> = {};
+        for (const [presetId, entry] of Object.entries(raw.platform_copy)) {
+          if (!isRecord(entry)) continue;
+          copy[presetId.slice(0, 60)] = {
+            ...(typeof entry.caption === "string" ? { caption: entry.caption.slice(0, 2400) } : {}),
+            ...(stringList(entry.hashtags) ? { hashtags: stringList(entry.hashtags) } : {}),
+            ...(typeof entry.basis === "string" ? { basis: entry.basis.slice(0, 200) } : {}),
+          };
+        }
+        if (Object.keys(copy).length) generatedMetadata.platform_copy = copy;
+      }
+      if (isRecord(raw.generation)) generatedMetadata.generation = raw.generation;
+      if (!Object.keys(generatedMetadata).length) generatedMetadata = undefined;
+    }
 
     const brollPlacements: StudioManifestBrollPlacement[] = Array.isArray(item.broll_placements)
       ? item.broll_placements.flatMap((placement) =>
@@ -118,6 +205,14 @@ export function parseStudioManifest(value: unknown): StudioManifest {
       ...(promptTerms ? { prompt_terms_matched: promptTerms } : {}),
       ...(promptIntents ? { prompt_intents: promptIntents } : {}),
       ...(promptExplanation ? { prompt_explanation: promptExplanation } : {}),
+      ...(promptSynonyms?.length ? { prompt_synonyms_matched: promptSynonyms } : {}),
+      ...(promptUnsupported?.length ? { prompt_unsupported_requests: promptUnsupported } : {}),
+      ...(finite(item.confidence) ? { confidence: clamp01(item.confidence) } : {}),
+      ...(typeof item.audience === "string" ? { audience: item.audience } : {}),
+      ...(finite(item.audience_adjustment) ? { audience_adjustment: item.audience_adjustment } : {}),
+      ...(typeof item.tone === "string" ? { tone: item.tone } : {}),
+      ...(intelligence ? { intelligence } : {}),
+      ...(generatedMetadata ? { generated_metadata: generatedMetadata } : {}),
       ...(brollPlacements.length ? { broll_placements: brollPlacements } : {}),
       ...(render ? { render } : {}),
     });

@@ -132,6 +132,8 @@ export function UploadWorkflow() {
   const [clipPrompt, setClipPrompt] = useState("");
   const [targetDurationSeconds, setTargetDurationSeconds] = useState("");
   const [maxClips, setMaxClips] = useState("");
+  const [audience, setAudience] = useState("");
+  const [tone, setTone] = useState("");
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9">("9:16");
   const [captionStyle, setCaptionStyle] = useState<"karaoke" | "bold" | "minimal">("karaoke");
   const [captionPosition, setCaptionPosition] = useState<"top" | "center" | "bottom">("bottom");
@@ -446,7 +448,7 @@ export function UploadWorkflow() {
       try {
         const uploadedBrollAssets = await uploadBrollAssets();
         const clientJobId = crypto.randomUUID();
-        const requestBody = { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}) };
+        const requestBody = { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}), ...(audience ? { audience } : {}), ...(tone ? { tone } : {}) };
         window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
         window.sessionStorage.setItem(LAST_JOB_REQUEST_KEY, JSON.stringify(requestBody));
         setJobId(clientJobId);
@@ -520,7 +522,7 @@ export function UploadWorkflow() {
       setJob({ status: "queued", progress: 0, stage: "Submitting to Ava2lon Studio" });
       const uploadedBrollAssets = await uploadBrollAssets();
       const clientJobId = crypto.randomUUID();
-      const requestBody = { projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}) };
+      const requestBody = { projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}), ...(audience ? { audience } : {}), ...(tone ? { tone } : {}) };
       window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
       window.sessionStorage.setItem(LAST_JOB_REQUEST_KEY, JSON.stringify(requestBody));
       setJobId(clientJobId);
@@ -664,6 +666,32 @@ export function UploadWorkflow() {
                 <option value="5">Up to 5 clips</option>
                 <option value="8">Up to 8 clips</option>
                 <option value="12">Up to 12 clips</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="clipforge-audience">Target audience (optional)</Label>
+              <select id="clipforge-audience" value={audience} onChange={(event) => setAudience(event.target.value)} disabled={busy} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">
+                <option value="">General ranking</option>
+                <option value="entrepreneurs">Entrepreneurs</option>
+                <option value="business_professionals">Business professionals</option>
+                <option value="students">Students</option>
+                <option value="creators">Content creators</option>
+                <option value="technology">Technology enthusiasts</option>
+                <option value="entertainment">Entertainment audiences</option>
+              </select>
+              <p className="text-xs text-neutral-500">Adjusts clip selection order only; the explainable score itself is unchanged.</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="clipforge-tone">Generated metadata tone (optional)</Label>
+              <select id="clipforge-tone" value={tone} onChange={(event) => setTone(event.target.value)} disabled={busy} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">
+                <option value="">Neutral</option>
+                <option value="informative">Informative</option>
+                <option value="entertaining">Entertaining</option>
+                <option value="motivational">Motivational</option>
+                <option value="neutral">Neutral</option>
               </select>
             </div>
           </div>

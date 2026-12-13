@@ -93,6 +93,12 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [selectedCaption, setSelectedCaption] = useState(0);
   const [transcriptQuery, setTranscriptQuery] = useState("");
   const [showSafeAreas, setShowSafeAreas] = useState(true);
+  const [metadataTitle, setMetadataTitle] = useState("");
+  const [metadataDescription, setMetadataDescription] = useState("");
+  const [metadataTone, setMetadataTone] = useState("");
+  const [metadataBusy, setMetadataBusy] = useState(false);
+  const [metadataStatus, setMetadataStatus] = useState<string | null>(null);
+  const [metadataError, setMetadataError] = useState<string | null>(null);
   const [mobilePanel, setMobilePanel] = useState<"transcript" | "settings" | null>(null);
   const [saving, setSaving] = useState(false);
   const [rendering, setRendering] = useState(false);
@@ -188,6 +194,42 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const previewCaptionGroup = captionGroupAround(captions, activeCaptionIdx);
   const captionSafeOffset = aspectRatio === "16:9" ? 8 : aspectRatio === "1:1" ? 10 : 15;
 
+  const regenerateMetadata = async () => {
+    if (!clip || metadataBusy) return;
+    setMetadataBusy(true);
+    setMetadataError(null);
+    setMetadataStatus(null);
+    try {
+      const payload: { tone?: string; title_override?: string; description_override?: string } = {};
+      if (metadataTone) payload.tone = metadataTone;
+      const trimmedTitle = metadataTitle.trim();
+      if (trimmedTitle && trimmedTitle !== (clip.generated_metadata?.title || "").trim()) payload.title_override = trimmedTitle;
+      const trimmedDescription = metadataDescription.trim();
+      if (trimmedDescription && trimmedDescription !== (clip.generated_metadata?.description || "").trim()) payload.description_override = trimmedDescription;
+      const response = await fetch(`/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clip.name)}/metadata`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Metadata regeneration failed.");
+      const metadata = result.metadata as StudioManifestClip["generated_metadata"];
+      if (!metadata) throw new Error("Metadata regeneration returned no metadata.");
+      setManifest((current) => current ? {
+        ...current,
+        clips: current.clips.map((item) => item.name === clip.name ? { ...item, generated_metadata: metadata } : item),
+      } : current);
+      setMetadataTitle(metadata.title || "");
+      setMetadataDescription(metadata.description || "");
+      setMetadataStatus("Metadata regenerated from the stored transcript. No video re-analysis was run.");
+    } catch (cause) {
+      setMetadataError(cause instanceof Error ? cause.message : "Metadata regeneration failed.");
+    } finally {
+      setMetadataBusy(false);
+    }
+  };
+
   useEffect(() => {
     if (!clip) return;
     setCaptions((clip.captions || []).map((caption) => ({ ...caption })));
@@ -213,6 +255,11 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setAudioNoiseReduction(true);
     setBrollPlacements(null);
     setTranscriptQuery("");
+    setMetadataTitle(clip.generated_metadata?.title || "");
+    setMetadataDescription(clip.generated_metadata?.description || "");
+    setMetadataTone(clip.generated_metadata?.tone && clip.generated_metadata.tone !== "neutral" ? clip.generated_metadata.tone : "");
+    setMetadataStatus(null);
+    setMetadataError(null);
     setPlaying(false);
   }, [clip?.name]);
 
@@ -592,6 +639,11 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                     <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium text-neutral-100">{item.name}</span><span className="font-mono text-xs text-emerald-300">{Math.round(item.virality_score ?? item.score ?? 0)}/100</span></div>
                     <p className="mt-1 line-clamp-2 text-xs text-neutral-400">{item.transcript || "Transcript unavailable"}</p>
                     <p className="mt-2 text-[10px] text-neutral-500">{Number(item.duration || 0).toFixed(1)} seconds</p>
+                    {(item.intelligence?.narrative?.type || item.confidence !== undefined || item.generated_metadata?.title) ? <p className="mt-1 text-[10px] leading-relaxed text-neutral-500">
+                      {[item.intelligence?.narrative?.type ? `${item.intelligence.narrative.type} moment` : null,
+                        item.confidence !== undefined ? `confidence ${Math.round(Math.max(0, Math.min(1, item.confidence)) * 100)}%` : null,
+                        item.generated_metadata?.title || null].filter(Boolean).join(" · ")}
+                    </p> : null}
                   </button>
                   <a href={`/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(item.name)}?download=1`} className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300 hover:text-emerald-200">
                     <Download className="h-3 w-3" />Export MP4
@@ -604,9 +656,43 @@ export function StudioEditor({ jobId }: { jobId: string }) {
             <h2 className="mb-2 text-sm font-semibold text-white">Why this clip ranked</h2>
             {clip.score_factors ? <div className="space-y-2">{Object.entries(clip.score_factors).map(([name, score]) => <div key={name} className="flex items-center justify-between gap-3 text-xs"><span className="text-neutral-400">{name.replaceAll("_", " ")}</span><span className="font-mono text-neutral-200">{Number(score).toFixed(1)}</span></div>)}</div> : <p className="text-xs text-neutral-500">Scoring details are not available.</p>}
             {clip.score_reasons?.length ? <p className="mt-3 border-t border-neutral-800 pt-3 text-xs text-neutral-400">{clip.score_reasons.join(" · ")}</p> : null}
-            {(clip.prompt_match !== undefined || clip.prompt_explanation?.length) ? <div className="mt-3 border-t border-neutral-800 pt-3 text-xs text-neutral-400">{clip.prompt_match !== undefined ? <p className="tabular-nums text-emerald-300">Prompt match {Math.round(Math.max(0, Math.min(1, clip.prompt_match)) * 100)}%</p> : null}{clip.prompt_explanation?.map((line, index) => <p key={index} className="mt-1">{line}</p>)}</div> : null}
+            {(clip.prompt_match !== undefined || clip.prompt_explanation?.length) ? <div className="mt-3 border-t border-neutral-800 pt-3 text-xs text-neutral-400">{clip.prompt_match !== undefined ? <p className="tabular-nums text-emerald-300">Prompt match {Math.round(Math.max(0, Math.min(1, clip.prompt_match)) * 100)}%</p> : null}{clip.prompt_explanation?.map((line, index) => <p key={index} className="mt-1">{line}</p>)}{clip.prompt_synonyms_matched?.length ? <p className="mt-1">Synonym matches: {clip.prompt_synonyms_matched.join(", ")}</p> : null}{clip.prompt_unsupported_requests?.map((line, index) => <p key={`unsupported-${index}`} className="mt-1 text-amber-300">{line}</p>)}</div> : null}
+            {clip.audience && clip.audience_adjustment !== undefined && clip.audience_adjustment !== 0 ? <p className="mt-2 text-xs text-neutral-400">Audience “{clip.audience}” adjustment {clip.audience_adjustment > 0 ? "+" : ""}{clip.audience_adjustment.toFixed(1)} pts (selection order only; score unchanged)</p> : null}
             {clip.score_explanation ? <p className="mt-2 text-[11px] leading-relaxed text-neutral-500">{clip.score_explanation}</p> : null}
           </section>
+          {(clip.intelligence || clip.generated_metadata) ? <section className="rounded-xl border border-neutral-800 bg-neutral-950 p-3">
+            <h2 className="mb-2 text-sm font-semibold text-white">AI intelligence</h2>
+            {clip.intelligence?.narrative?.type ? <p className="text-xs text-neutral-300">Story type: <span className="font-medium text-emerald-300">{clip.intelligence.narrative.type}</span>
+              {clip.intelligence.narrative.completeness_score !== undefined ? <> · completeness {Math.round(Math.max(0, Math.min(1, clip.intelligence.narrative.completeness_score)) * 100)}%</> : null}</p> : null}
+            {clip.intelligence?.narrative?.completeness_issues?.length ? <p className="mt-1 text-[11px] text-amber-300">Completeness notes: {clip.intelligence.narrative.completeness_issues.join(", ").replaceAll("_", " ")}</p> : null}
+            {clip.intelligence?.topics?.length ? <p className="mt-2 text-xs text-neutral-400">Topics: {clip.intelligence.topics.join(" · ")}</p> : null}
+            {clip.confidence !== undefined ? <p className="mt-1 text-xs text-neutral-400">Signal confidence {Math.round(Math.max(0, Math.min(1, clip.confidence)) * 100)}%{clip.intelligence?.missing_signals?.length ? <> · not measured: {clip.intelligence.missing_signals.join(", ").replaceAll("_", " ")}</> : null}</p> : null}
+            {clip.intelligence?.visual?.available ? <p className="mt-1 text-xs text-neutral-400">Visual samples: face present in {Math.round((clip.intelligence.visual.face_presence_ratio ?? 0) * 100)}% of sampled frames · mean activity {Math.round((clip.intelligence.visual.mean_activity ?? 0) * 100)}% (presence only, no identification)</p> : null}
+            {clip.intelligence?.audience_scores ? <div className="mt-3 space-y-1">{Object.entries(clip.intelligence.audience_scores).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, value]) => <div key={name} className="flex items-center justify-between gap-3 text-xs"><span className="text-neutral-400">{name.replaceAll("_", " ")}</span><span className="font-mono text-neutral-200">{Math.round(Math.max(0, Math.min(1, value)) * 100)}%</span></div>)}</div> : null}
+            {clip.intelligence?.signals_note ? <p className="mt-2 text-[11px] leading-relaxed text-neutral-500">{clip.intelligence.signals_note}</p> : null}
+            <h3 className="mt-4 mb-2 text-xs font-semibold tracking-wide text-neutral-300 uppercase">Generated metadata</h3>
+            {clip.generated_metadata?.hook ? <p className="text-xs text-neutral-400">Hook: “{clip.generated_metadata.hook}”</p> : null}
+            <label className="mt-2 block text-[11px] text-neutral-400" htmlFor="clipforge-metadata-title">Suggested title</label>
+            <input id="clipforge-metadata-title" value={metadataTitle} maxLength={100} onChange={(event) => setMetadataTitle(event.target.value)} disabled={metadataBusy} className="mt-1 w-full rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60" />
+            <label className="mt-2 block text-[11px] text-neutral-400" htmlFor="clipforge-metadata-description">Description</label>
+            <textarea id="clipforge-metadata-description" value={metadataDescription} maxLength={600} rows={3} onChange={(event) => setMetadataDescription(event.target.value)} disabled={metadataBusy} className="mt-1 w-full rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60" />
+            {clip.generated_metadata?.hashtags?.length ? <p className="mt-2 text-xs text-emerald-300/80">{clip.generated_metadata.hashtags.join(" ")}</p> : null}
+            <div className="mt-3 flex items-center gap-2">
+              <select aria-label="Metadata tone" value={metadataTone} onChange={(event) => setMetadataTone(event.target.value)} disabled={metadataBusy} className="h-9 rounded-md border border-neutral-800 bg-neutral-900 px-2 text-xs text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">
+                <option value="">Tone: current</option>
+                <option value="informative">Informative</option>
+                <option value="entertaining">Entertaining</option>
+                <option value="motivational">Motivational</option>
+                <option value="neutral">Neutral</option>
+              </select>
+              <Button type="button" size="sm" variant="outline" onClick={() => void regenerateMetadata()} disabled={metadataBusy}>
+                {metadataBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Sparkles className="h-3.5 w-3.5" aria-hidden />} Regenerate
+              </Button>
+            </div>
+            <p className="mt-1 text-[11px] text-neutral-500">Regenerates from the stored transcript only. Edited titles must reuse transcript words and are validated by the backend.</p>
+            {metadataStatus ? <p role="status" className="mt-2 text-xs text-emerald-300">{metadataStatus}</p> : null}
+            {metadataError ? <p role="alert" className="mt-2 text-xs text-red-300">{metadataError}</p> : null}
+          </section> : null}
         </aside>
 
         <section className="order-1 min-w-0 space-y-4 xl:order-2">

@@ -244,7 +244,7 @@ export function submitAutoClipJob(
 ): Promise<StudioJobSubmission> {
   return studioRequest<StudioJobSubmission>("/clips", {
     method: "POST",
-    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio, caption_style: captionStyle, caption_position: captionPosition, audio_cleanup: audioCleanup, transition, transition_duration: transitionDuration, broll_assets: brollAssets, max_source_duration_seconds: maxSourceDurationSeconds, quota_managed: true, client_job_id: clientJobId, ...(selection?.targetDurationSeconds !== undefined ? { target_duration_seconds: selection.targetDurationSeconds } : {}), ...(selection?.minClipSeconds !== undefined ? { min_clip_seconds: selection.minClipSeconds } : {}), ...(selection?.maxClipSeconds !== undefined ? { max_clip_seconds: selection.maxClipSeconds } : {}), ...(selection?.maxClips !== undefined ? { max_clips: selection.maxClips } : {}) }),
+    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio, caption_style: captionStyle, caption_position: captionPosition, audio_cleanup: audioCleanup, transition, transition_duration: transitionDuration, broll_assets: brollAssets, max_source_duration_seconds: maxSourceDurationSeconds, quota_managed: true, client_job_id: clientJobId, ...(selection?.targetDurationSeconds !== undefined ? { target_duration_seconds: selection.targetDurationSeconds } : {}), ...(selection?.minClipSeconds !== undefined ? { min_clip_seconds: selection.minClipSeconds } : {}), ...(selection?.maxClipSeconds !== undefined ? { max_clip_seconds: selection.maxClipSeconds } : {}), ...(selection?.maxClips !== undefined ? { max_clips: selection.maxClips } : {}), ...(selection?.audience ? { audience: selection.audience } : {}), ...(selection?.tone ? { tone: selection.tone } : {}) }),
   });
 }
 
@@ -253,6 +253,8 @@ export interface StudioClipSelection {
   minClipSeconds?: number;
   maxClipSeconds?: number;
   maxClips?: number;
+  audience?: "entrepreneurs" | "business_professionals" | "students" | "creators" | "technology" | "entertainment";
+  tone?: "informative" | "entertaining" | "motivational" | "neutral";
 }
 
 export interface StudioScoreFactorDetail {
@@ -452,4 +454,38 @@ export function listStudioClipEdits(jobId: string): Promise<{ job_id: string; ed
     { method: "GET" },
     30_000,
   );
+}
+
+export interface StudioGeneratedMetadata {
+  metadata_version?: number;
+  title?: string;
+  hook?: string;
+  description?: string;
+  summary?: string;
+  topics?: string[];
+  hashtags?: string[];
+  suggested_audience?: string;
+  narrative_type?: string;
+  tone?: string;
+  platform_copy?: Record<string, { caption?: string; hashtags?: string[]; basis?: string }>;
+  generation?: Record<string, unknown>;
+}
+
+export interface StudioMetadataRegenerateResult {
+  job_id: string;
+  filename: string;
+  metadata: StudioGeneratedMetadata;
+  validation: { valid: boolean; errors: string[] };
+  model_usage: Record<string, unknown>;
+}
+
+export function regenerateStudioClipMetadata(
+  workerJobId: string,
+  filename: string,
+  payload: { preset_id?: string; tone?: string; title_override?: string; description_override?: string },
+): Promise<StudioMetadataRegenerateResult> {
+  return studioRequest<StudioMetadataRegenerateResult>("/metadata/regenerate", {
+    method: "POST",
+    body: JSON.stringify({ job_id: workerJobId, filename, ...payload }),
+  }, 30_000);
 }

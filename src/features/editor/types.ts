@@ -27,8 +27,63 @@ export type StudioManifestClip = {
   prompt_terms_matched?: string[];
   prompt_intents?: string[];
   prompt_explanation?: string[];
+  prompt_synonyms_matched?: string[];
+  prompt_unsupported_requests?: string[];
+  confidence?: number;
+  audience?: string | null;
+  audience_adjustment?: number;
+  tone?: string | null;
+  intelligence?: StudioClipIntelligence;
+  generated_metadata?: StudioGeneratedMetadata;
   broll_placements?: StudioManifestBrollPlacement[];
   render?: StudioManifestRender;
+};
+
+export type StudioClipIntelligence = {
+  narrative?: {
+    type?: string;
+    signals?: Record<string, number>;
+    completeness_score?: number;
+    completeness_issues?: string[];
+  };
+  topics?: string[];
+  audience_scores?: Record<string, number>;
+  confidence?: number;
+  missing_signals?: string[];
+  speakers?: {
+    labels?: string[];
+    change_count?: number;
+    diarization_available?: boolean;
+  };
+  visual?: {
+    available?: boolean;
+    face_presence_ratio?: number;
+    mean_activity?: number;
+    samples?: number;
+    note?: string;
+    reason?: string;
+  };
+  platform_suitability?: {
+    aspect_ratio?: string;
+    suitable_presets?: string[];
+    note?: string;
+  } | null;
+  signals_note?: string;
+};
+
+export type StudioGeneratedMetadata = {
+  metadata_version?: number;
+  title?: string;
+  hook?: string;
+  description?: string;
+  summary?: string;
+  topics?: string[];
+  hashtags?: string[];
+  suggested_audience?: string;
+  narrative_type?: string;
+  tone?: string;
+  platform_copy?: Record<string, { caption?: string; hashtags?: string[]; basis?: string }>;
+  generation?: Record<string, unknown>;
 };
 
 export type StudioManifestBrollPlacement = {
