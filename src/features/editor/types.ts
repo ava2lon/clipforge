@@ -21,6 +21,18 @@ export type StudioManifestClip = {
   captions: StudioManifestCaption[];
   score_factors?: Record<string, number>;
   score_reasons?: string[];
+  score_factor_details?: Record<string, StudioScoreFactorDetail>;
+  score_explanation?: string;
+  prompt_match?: number;
+  prompt_terms_matched?: string[];
+  prompt_intents?: string[];
+  prompt_explanation?: string[];
+};
+
+export type StudioScoreFactorDetail = {
+  normalized: number;
+  weight: number;
+  contribution: number;
 };
 
 export type StudioManifest = {

@@ -53,6 +53,24 @@ export function parseStudioManifest(value: unknown): StudioManifest {
       ? Object.fromEntries(Object.entries(item.score_factors).filter((entry): entry is [string, number] => finite(entry[1])))
       : undefined;
 
+    const stringList = (value: unknown): string[] | undefined =>
+      Array.isArray(value)
+        ? value.filter((entry): entry is string => typeof entry === "string").map((entry) => entry.slice(0, 200)).slice(0, 12)
+        : undefined;
+
+    const factorDetails = isRecord(item.score_factor_details)
+      ? Object.fromEntries(
+          Object.entries(item.score_factor_details).flatMap(([name, detail]): [string, { normalized: number; weight: number; contribution: number }][] =>
+            isRecord(detail) && finite(detail.normalized) && finite(detail.weight) && finite(detail.contribution)
+              ? [[name, { normalized: detail.normalized, weight: detail.weight, contribution: detail.contribution }]]
+              : []),
+        )
+      : undefined;
+
+    const promptTerms = stringList(item.prompt_terms_matched);
+    const promptIntents = stringList(item.prompt_intents);
+    const promptExplanation = stringList(item.prompt_explanation);
+
     clips.push({
       name: item.name,
       start: item.start,
@@ -66,6 +84,12 @@ export function parseStudioManifest(value: unknown): StudioManifest {
       ...(Array.isArray(item.score_reasons)
         ? { score_reasons: item.score_reasons.filter((reason): reason is string => typeof reason === "string").slice(0, 12) }
         : {}),
+      ...(factorDetails && Object.keys(factorDetails).length ? { score_factor_details: factorDetails } : {}),
+      ...(typeof item.score_explanation === "string" ? { score_explanation: item.score_explanation.slice(0, 500) } : {}),
+      ...(finite(item.prompt_match) ? { prompt_match: item.prompt_match } : {}),
+      ...(promptTerms ? { prompt_terms_matched: promptTerms } : {}),
+      ...(promptIntents ? { prompt_intents: promptIntents } : {}),
+      ...(promptExplanation ? { prompt_explanation: promptExplanation } : {}),
     });
   }
 

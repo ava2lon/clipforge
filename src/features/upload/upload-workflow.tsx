@@ -130,6 +130,8 @@ export function UploadWorkflow() {
   const [sourceMode, setSourceMode] = useState<"upload" | "url">("upload");
   const [sourceUrl, setSourceUrl] = useState("");
   const [clipPrompt, setClipPrompt] = useState("");
+  const [targetDurationSeconds, setTargetDurationSeconds] = useState("");
+  const [maxClips, setMaxClips] = useState("");
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9">("9:16");
   const [captionStyle, setCaptionStyle] = useState<"karaoke" | "bold" | "minimal">("karaoke");
   const [captionPosition, setCaptionPosition] = useState<"top" | "center" | "bottom">("bottom");
@@ -444,7 +446,7 @@ export function UploadWorkflow() {
       try {
         const uploadedBrollAssets = await uploadBrollAssets();
         const clientJobId = crypto.randomUUID();
-        const requestBody = { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets };
+        const requestBody = { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}) };
         window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
         window.sessionStorage.setItem(LAST_JOB_REQUEST_KEY, JSON.stringify(requestBody));
         setJobId(clientJobId);
@@ -518,7 +520,7 @@ export function UploadWorkflow() {
       setJob({ status: "queued", progress: 0, stage: "Submitting to Ava2lon Studio" });
       const uploadedBrollAssets = await uploadBrollAssets();
       const clientJobId = crypto.randomUUID();
-      const requestBody = { projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets };
+      const requestBody = { projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}) };
       window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
       window.sessionStorage.setItem(LAST_JOB_REQUEST_KEY, JSON.stringify(requestBody));
       setJobId(clientJobId);
@@ -641,6 +643,29 @@ export function UploadWorkflow() {
             <p className="text-xs text-neutral-500">
               Focus discovery on transcript topics. Leave blank for automatic highlight selection.
             </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="clipforge-target-duration">Target clip length (optional)</Label>
+              <select id="clipforge-target-duration" value={targetDurationSeconds} onChange={(event) => setTargetDurationSeconds(event.target.value)} disabled={busy} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">
+                <option value="">Automatic</option>
+                <option value="20">About 20 seconds</option>
+                <option value="30">About 30 seconds</option>
+                <option value="45">About 45 seconds</option>
+                <option value="60">About 60 seconds</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="clipforge-max-clips">Maximum clips (optional)</Label>
+              <select id="clipforge-max-clips" value={maxClips} onChange={(event) => setMaxClips(event.target.value)} disabled={busy} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">
+                <option value="">Automatic</option>
+                <option value="3">Up to 3 clips</option>
+                <option value="5">Up to 5 clips</option>
+                <option value="8">Up to 8 clips</option>
+                <option value="12">Up to 12 clips</option>
+              </select>
+            </div>
           </div>
 
           <div className="space-y-2">
