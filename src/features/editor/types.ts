@@ -57,6 +57,17 @@ export type ClipEditDraft = {
   brandFontFamily: "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
 };
 
+export type ReframingMode = "auto" | "center" | "manual";
+
+export type BrollPlacement = {
+  asset_index: number;
+  start: number;
+  end: number;
+  source_start?: number;
+  muted?: boolean;
+  volume?: number;
+};
+
 export type ClipEditPayload = {
   trim_start: number;
   trim_end: number;
@@ -70,6 +81,16 @@ export type ClipEditPayload = {
   brand_primary_color: string;
   brand_accent_color: string;
   brand_font_family: "Arial" | "Inter" | "Georgia" | "Verdana" | "Impact";
+  reframing_mode?: ReframingMode;
+  reframing_focus_x?: number;
+  reframing_focus_y?: number;
+  caption_font_scale?: number;
+  caption_text_color?: string | null;
+  caption_background_color?: string | null;
+  audio_cleanup?: boolean | null;
+  audio_loudness_target?: number;
+  audio_noise_reduction?: boolean;
+  broll_placements?: BrollPlacement[] | null;
 };
 
 export type EditState = {
