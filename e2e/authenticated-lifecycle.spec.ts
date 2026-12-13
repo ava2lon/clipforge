@@ -77,6 +77,7 @@ test("authenticated upload → clipping → editor render → durable download",
   const authAlert = page.getByRole("alert");
   const loginButton = page.getByRole("button", { name: /^(Log in|Processing\.\.\.)$/ });
   let loginOutcome = "pending";
+  let idleSince: number | null = null;
   const loginDeadline = Date.now() + 60_000;
   while (Date.now() < loginDeadline && loginOutcome === "pending") {
     const pathname = new URL(page.url()).pathname;
@@ -94,8 +95,16 @@ test("authenticated upload → clipping → editor render → durable download",
     const buttonText = (await loginButton.innerText().catch(() => "")).trim();
     const buttonDisabled = await loginButton.isDisabled().catch(() => false);
     if (buttonText === "Log in" && !buttonDisabled) {
-      loginOutcome = "completed-without-redirect";
-      break;
+      // A Server Action can finish before the App Router completes its redirect
+      // navigation. Require a sustained idle state before classifying this as
+      // a missing redirect; a single idle poll is not sufficient evidence.
+      idleSince ??= Date.now();
+      if (Date.now() - idleSince >= 5_000) {
+        loginOutcome = "completed-without-redirect";
+        break;
+      }
+    } else {
+      idleSince = null;
     }
 
     await wait(500);
