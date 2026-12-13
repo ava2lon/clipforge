@@ -117,6 +117,7 @@ export type ClipEditPayload = {
   audio_loudness_target?: number;
   audio_noise_reduction?: boolean;
   broll_placements?: BrollPlacement[] | null;
+  export_preset?: string;
 };
 
 export type EditState = {

@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getPublishingProvider } from "@/lib/publishing/providers";
+import { PUBLISHING_PROVIDERS, type PublishingProvider } from "@/lib/publishing/types";
 
-export async function POST() {
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function POST(request: Request) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -15,13 +21,48 @@ export async function POST() {
     );
   }
 
-  // Do not claim to revoke or delete provider credentials until the
-  // provider-specific revocation and server-side token store are available.
-  return NextResponse.json(
-    {
-      error: "Publishing integration unavailable",
-      message: "Provider disconnection is not enabled yet. No connection record was changed.",
-    },
-    { status: 503, headers: { "Cache-Control": "no-store" } },
-  );
+  let providerId: PublishingProvider | null = null;
+  try {
+    const body: unknown = await request.json().catch(() => ({}));
+    const raw = body && typeof body === "object" && "provider" in body ? String((body as any).provider).toLowerCase() : "";
+    if ((PUBLISHING_PROVIDERS as readonly string[]).includes(raw)) providerId = raw as PublishingProvider;
+  } catch {
+    providerId = null;
+  }
+  if (!providerId) {
+    return NextResponse.json(
+      { error: "Unsupported provider", message: "Specify a publishing provider to disconnect." },
+      { status: 422, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  const admin = createAdminClient();
+  const { data: connection } = await admin
+    .from("oauth_integrations")
+    .select("access_token")
+    .eq("user_id", user.id)
+    .eq("provider", providerId)
+    .maybeSingle();
+
+  // Best-effort provider-side revocation where supported; the local row is
+  // always removed so the credential can no longer be used by ClipForge.
+  if (connection?.access_token) {
+    try {
+      await getPublishingProvider(providerId).revokeToken?.(String(connection.access_token));
+    } catch {
+      /* local removal below is authoritative */
+    }
+  }
+  const { error: deleteError } = await admin
+    .from("oauth_integrations")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("provider", providerId);
+  if (deleteError) {
+    return NextResponse.json(
+      { error: "Disconnection failed", message: "The connection record could not be removed." },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  return NextResponse.json({ ok: true, provider: providerId }, { headers: { "Cache-Control": "no-store" } });
 }

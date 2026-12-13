@@ -17,14 +17,19 @@ export type ExportPreset = {
   height: number;
   guidance: string;
   sourceUrl: string;
+  /** Phase 5: mirror of the backend preset limits (renderer/export_presets.py). */
+  maxDurationSeconds: number | null;
+  maxFileBytes: number | null;
+  maxFps: number;
 };
 
 /**
- * These presets only select an output aspect ratio and the dimensions already
- * supported by the ClipForge renderer. They do not claim to validate codec,
- * frame rate, bitrate, duration, safe zones, or upload eligibility.
- *
- * Re-check provider specifications before enabling direct publishing.
+ * Presets mirror the backend catalog (renderer/export_presets.py), which
+ * validates aspect ratio at save time and measured render metadata against
+ * configured duration/size/fps/bitrate guidance limits afterwards. Passing
+ * those checks means "within ClipForge configured preset limits" — it is
+ * NOT a guarantee that a platform will accept the upload. Re-check provider
+ * specifications before publishing.
  */
 export const EXPORT_PRESETS: readonly ExportPreset[] = [
   {
@@ -37,6 +42,9 @@ export const EXPORT_PRESETS: readonly ExportPreset[] = [
     height: 1920,
     guidance: "Vertical 9:16. TikTok also accepts square and landscape in some ad placements.",
     sourceUrl: "https://ads.tiktok.com/business/en/guides/video-advertising-guide",
+    maxDurationSeconds: 600,
+    maxFileBytes: 2_000_000_000,
+    maxFps: 60,
   },
   {
     id: "youtube-shorts",
@@ -48,6 +56,9 @@ export const EXPORT_PRESETS: readonly ExportPreset[] = [
     height: 1920,
     guidance: "YouTube classifies square or vertical videos up to 3 minutes as Shorts.",
     sourceUrl: "https://support.google.com/youtube/answer/12779649",
+    maxDurationSeconds: 180,
+    maxFileBytes: null,
+    maxFps: 60,
   },
   {
     id: "instagram-reels",
@@ -59,6 +70,9 @@ export const EXPORT_PRESETS: readonly ExportPreset[] = [
     height: 1920,
     guidance: "9:16 output. Meta recommends 1440 × 2560 for Reels ads; this preset uses ClipForge's current 1080 × 1920 renderer output.",
     sourceUrl: "https://www.facebook.com/business/ads-guide/update/video/instagram-reels/outcome-engagement",
+    maxDurationSeconds: 1200,
+    maxFileBytes: null,
+    maxFps: 60,
   },
   {
     id: "instagram-feed-square",
@@ -70,6 +84,9 @@ export const EXPORT_PRESETS: readonly ExportPreset[] = [
     height: 1080,
     guidance: "Square 1:1 feed export using the renderer's supported dimensions.",
     sourceUrl: "https://www.facebook.com/business/ads-guide",
+    maxDurationSeconds: 600,
+    maxFileBytes: null,
+    maxFps: 60,
   },
   {
     id: "youtube-landscape",
@@ -81,6 +98,9 @@ export const EXPORT_PRESETS: readonly ExportPreset[] = [
     height: 1080,
     guidance: "16:9 landscape export using the renderer's supported dimensions.",
     sourceUrl: "https://support.google.com/youtube/answer/1722171",
+    maxDurationSeconds: null,
+    maxFileBytes: null,
+    maxFps: 60,
   },
 ] as const;
 

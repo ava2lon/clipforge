@@ -382,6 +382,7 @@ export interface StudioClipEditSettings {
   audio_loudness_target?: number;
   audio_noise_reduction?: boolean;
   broll_placements?: StudioBrollPlacement[] | null;
+  export_preset?: string | null;
 }
 
 export interface StudioClipEditStatus {

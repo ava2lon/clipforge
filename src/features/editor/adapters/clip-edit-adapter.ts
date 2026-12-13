@@ -242,7 +242,7 @@ export function phase2FieldsFromPayload(settings: ClipEditPayload): Partial<Clip
  * The UI uses camelCase; this adapter is the only place that maps it to the
  * existing Studio API's snake_case request contract.
  */
-export function toClipEditPayload(draft: ClipEditDraft, clipDuration: number): ClipEditPayload {
+export function toClipEditPayload(draft: ClipEditDraft, clipDuration: number, exportPreset?: string | null): ClipEditPayload {
   const { trimStart, trimEnd, captions } = draft;
 
   if (!finite(trimStart) || !finite(trimEnd) || trimStart < 0 || trimEnd > clipDuration + 0.05 || trimEnd - trimStart < 0.25) {
@@ -303,5 +303,6 @@ export function toClipEditPayload(draft: ClipEditDraft, clipDuration: number): C
     ...(draft.audioLoudnessTarget !== undefined ? { audio_loudness_target: draft.audioLoudnessTarget } : {}),
     ...(draft.audioNoiseReduction !== undefined ? { audio_noise_reduction: draft.audioNoiseReduction } : {}),
     ...(brollPlacements !== undefined ? { broll_placements: brollPlacements } : {}),
+    ...(exportPreset ? { export_preset: exportPreset } : {}),
   };
 }

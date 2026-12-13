@@ -416,7 +416,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     setSaving(true);
     setError(null);
     try {
-      const settings = toClipEditPayload(currentDraft, duration || clip.duration);
+      const settings = toClipEditPayload(currentDraft, duration || clip.duration, getExportPreset(selectedExportPreset)?.id ?? null);
       const response = await fetch(
         `/api/studio/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clip.name)}/edits`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) },
@@ -821,7 +821,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                   </span>
                 )}
                 <span className="block text-[10px] leading-relaxed text-amber-300/80">
-                  Presets set frame shape and current renderer dimensions only. Codec, frame rate, bitrate, duration and upload compliance are not validated.
+                  Presets are validated by the backend against configured duration, file-size, frame-rate and bitrate guidance limits after rendering. Passing preset limits is not a guarantee of platform acceptance.
                 </span>
               </label>
               <label className="block space-y-1 text-xs text-neutral-400">Aspect ratio

@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Palette,
   Scissors,
+  Send,
   Settings,
   Upload,
 } from "lucide-react";
@@ -26,6 +27,7 @@ const items: NavItem[] = [
   { title: "Video Ingestion", href: "/dashboard/upload", icon: Upload },
   { title: "AI Generated Clips", href: "/dashboard/clips", icon: Scissors },
   { title: "Brand Kit", href: "/dashboard/brand-kit", icon: Palette },
+  { title: "Publishing", href: "/dashboard/publishing", icon: Send },
   { title: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
   { title: "Engine Settings", href: "/dashboard/settings", icon: Settings },
 ];
