@@ -13,6 +13,8 @@ import { activeCaptionIndex, captionGroupAround, formatTimestamp, searchCaptionI
 import { useEditRenderStatus } from "./hooks/use-edit-render-status";
 import { useEditorBrandDefaults } from "@/features/brand-kit/use-editor-brand-defaults";
 import { EXPORT_PRESETS, getExportPreset } from "./export-presets";
+import { applyMarketplacePayloadToDraft } from "@/lib/marketplace/apply";
+import { previewSummary } from "@/lib/marketplace/policy";
 
 function editDraftFingerprint(draft: ClipEditDraft): string {
   return JSON.stringify({
@@ -132,6 +134,21 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [savedDraftFingerprint, setSavedDraftFingerprint] = useState<string | null>(null);
   const [editState, setEditState] = useState<EditState | null>(null);
   const [brandDefaultsApplied, setBrandDefaultsApplied] = useState(false);
+  const [marketplaceInstalled, setMarketplaceInstalled] = useState<Array<{ installation_id: string; resource_id: string; name: string; category: string; version: string; workspace_id: string | null; payload: Record<string, unknown> }>>([]);
+  const [marketplaceSelectedId, setMarketplaceSelectedId] = useState("");
+  const [marketplaceApplied, setMarketplaceApplied] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/studio/marketplace/installed?categories=editing_preset,caption_style,brand_kit,export_config", { cache: "no-store" });
+        if (!res.ok) return;
+        const body = await res.json().catch(() => ({}));
+        if (!cancelled && Array.isArray(body.installed)) setMarketplaceInstalled(body.installed);
+      } catch { /* marketplace is optional in Studio; absence shows no controls */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
   const [selectedExportPreset, setSelectedExportPreset] = useState<string>("tiktok");
   const { defaults: brandDefaults, loaded: brandDefaultsLoaded } = useEditorBrandDefaults();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -1302,6 +1319,26 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                 </select>
                 <span className="block text-[10px] leading-relaxed text-neutral-500">Applies caption, transition, audio, zoom, callout and pause settings. You can still adjust individual controls afterwards.</span>
               </label>
+              {marketplaceInstalled.length > 0 && (
+                <div className="space-y-1">
+                  <label className="block text-xs text-neutral-400">Installed marketplace resource
+                    <select value={marketplaceSelectedId} onChange={(event) => { setMarketplaceSelectedId(event.target.value); setMarketplaceApplied(null); }} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100">
+                      <option value="">None installed</option>
+                      {marketplaceInstalled.map((item) => (<option key={item.installation_id} value={item.installation_id}>{item.name} · {item.category} · v{item.version}</option>))}
+                    </select>
+                  </label>
+                  {(() => {
+                    const selected = marketplaceInstalled.find((i) => i.installation_id === marketplaceSelectedId);
+                    if (!selected) return null;
+                    const lines = previewSummary(selected.category, selected.payload);
+                    return (<>
+                      <details className="text-[10px] text-neutral-500"><summary className="cursor-pointer">Preview — what applying changes</summary><ul className="mt-1 list-disc pl-4">{lines.map((line) => (<li key={line}>{line}</li>))}</ul></details>
+                      <Button type="button" size="sm" variant="outline" onClick={() => { setDraft(applyMarketplacePayloadToDraft(currentDraft, selected.category, selected.payload)); setMarketplaceApplied(selected.name); }}>Apply “{selected.name}”</Button>
+                      {marketplaceApplied && <span className="block text-[10px] text-emerald-400">Applied {marketplaceApplied}. Adjust individual controls afterwards; save to keep.</span>}
+                    </>);
+                  })()}
+                </div>
+              )}
               <label className="block space-y-1 text-xs text-neutral-400">Emphasis zoom · {Math.round((zoomIntensity ?? 0) * 100)}%
                 <input aria-label="Emphasis zoom intensity" type="range" min={0} max={1} step={0.05} value={zoomIntensity ?? 0} onChange={(event) => setZoomIntensity(Number(event.target.value))} className="w-full accent-emerald-500" />
                 <span className="block text-[10px] text-neutral-500">Gently zooms on numbers and emphasized words at render time.</span>
