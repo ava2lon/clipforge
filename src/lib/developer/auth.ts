@@ -14,6 +14,7 @@ import { getMembership, isMigrationPendingError, type ProjectRow } from "@/lib/w
 import { projectAccessForUser, type ProjectAccess } from "@/lib/workspaces/access";
 import { hashApiKey } from "./crypto";
 import { errorEnvelope, rateWindowDecision, scopeAllows, type DeveloperErrorCode } from "./policy";
+import { apiMonthlyCapState } from "@/lib/billing/service";
 
 export const runtime = "nodejs";
 
@@ -150,6 +151,14 @@ export async function authenticateDeveloperRequest(request: Request): Promise<Au
 
   if (!decision.allowed) {
     const response = v1Error(ctx, "rate_limited", "API rate limit exceeded for this key. Retry after the window resets.", 429, { retryable: true }, { "Retry-After": "60" });
+    return { response: await recordUsage(ctx, response, "/api/v1") };
+  }
+  // Phase 13 monthly plan cap (per user/workspace scope, not per key — keys
+  // cannot multiply the allocation). Fails open only while billing tables
+  // are absent; legacy profile processing quota still applies in jobs.
+  const monthly = await apiMonthlyCapState(admin, { userId: ctx.userId, workspaceId });
+  if (!monthly.allowed) {
+    const response = v1Error(ctx, "quota_exceeded", "Monthly API request allowance reached for this plan. Upgrade the subscription or wait for the next billing period.", 429, { retryable: false, monthly_limit: monthly.limit, period_start: monthly.periodStart }, { "Retry-After": "3600" });
     return { response: await recordUsage(ctx, response, "/api/v1") };
   }
   return { ctx };

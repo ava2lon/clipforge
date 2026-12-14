@@ -10,6 +10,7 @@ import {
   requireWorkspace,
 } from "@/lib/workspaces/access";
 import { INVITABLE_ROLES, isUuid, normalizeEmail, type WorkspaceRole } from "@/lib/workspaces/roles";
+import { assertSeatCap, BillingError } from "@/lib/billing/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,6 +45,8 @@ export async function POST(request: Request, { params }: Ctx) {
     if (!client) return jsonError("Client not found in this workspace.", 404);
   }
 
+  try { await assertSeatCap(ctx.admin, id); }
+  catch (error) { if (error instanceof BillingError) return jsonError(error.message, error.status); throw error; }
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { count: todayCount } = await ctx.admin.from("workspace_invites")
     .select("id", { count: "exact", head: true })

@@ -21,6 +21,15 @@ export const EVENT_TYPES = [
   "analytics.updated",
   "approval.required",
   "approval.completed",
+  "subscription.created",
+  "subscription.updated",
+  "subscription.canceled",
+  "subscription.expired",
+  "payment.succeeded",
+  "payment.failed",
+  "invoice.created",
+  "usage.threshold_reached",
+  "entitlement.updated",
   "test.ping",
 ] as const;
 export type DeveloperEventType = (typeof EVENT_TYPES)[number];

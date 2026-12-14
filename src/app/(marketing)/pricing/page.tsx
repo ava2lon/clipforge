@@ -1,56 +1,36 @@
 import Link from "next/link";
 import { Check, ShieldCheck, Zap, HelpCircle } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-
-interface PricingTier {
-  name: string;
-  price: string;
-  limitLabel: string;
-  isPopular?: boolean;
-  features: string[];
-  ctaLabel: string;
-}
-
-const pricingPlans: PricingTier[] = [
-  {
-    name: "Free",
-    price: "$0",
-    limitLabel: "30 mins / month allocation",
-    features: ["Standard 720p ingestion limits", "Basic kinetic styling models", "Manual webhook dispatch triggers"],
-    ctaLabel: "Initialize Free Node"
-  },
-  {
-    name: "Creator",
-    price: "$29",
-    limitLabel: "10 hours / month allocation",
-    features: ["High-speed Faster-Whisper pipeline", "Dynamic automatic emoji sync", "Full 1080p uncompressed exports", "Dedicated storage buffer line"],
-    ctaLabel: "Provision Creator Seat"
-  },
-  {
-    name: "Pro",
-    price: "$99",
-    limitLabel: "50 hours / month allocation",
-    isPopular: true,
-    features: ["Stateless core loop concurrency", "Prioritized worker execution queues", "Advanced multi-agent viral evaluation", "Persistent custom asset templates"],
-    ctaLabel: "Deploy Pro Architecture"
-  },
-  {
-    name: "Agency",
-    price: "Custom",
-    limitLabel: "Unlimited bulk processing",
-    features: ["Dedicated infrastructure worker cells", "Custom model fine-tuning arrays", "SLA-backed execution guarantees", "Enterprise team management profiles"],
-    ctaLabel: "Contact Operations"
-  }
-];
+import { createClient } from "@/lib/supabase/server";
+import { formatMinorUnits } from "@/lib/billing/policy";
 
 export const metadata = {
   title: "Compute Tier Pricing | ClipForge",
   description: "Scale from single-creator automation instances into high-throughput parallel agency cluster setups with clear usage billing models.",
 };
 
-export default function PricingPage() {
+export default async function PricingPage() {
+  let plans: any[] = [];
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.from("billing_plans").select("*").eq("is_active", true).eq("kind", "subscription").order("sort_order", { ascending: true });
+    if (!error) plans = (data ?? []) as any[];
+  } catch { plans = []; }
+  const pricingPlans = plans.map((plan: any) => {
+    const monthly = typeof plan.price_monthly_minor === "number";
+    const price = monthly ? (() => { try { return formatMinorUnits(plan.price_monthly_minor, plan.currency); } catch { return "—"; } })() : "Not yet priced";
+    const minutes = plan.entitlements?.monthly_processing_minutes;
+    const annual = typeof plan.price_annual_minor === "number" ? (() => { try { return formatMinorUnits(plan.price_annual_minor, plan.currency); } catch { return null; } })() : null;
+    return {
+      name: plan.name,
+      price,
+      limitLabel: `${minutes === null ? "Unlimited processing minutes" : typeof minutes === "number" ? `${minutes} processing minutes / month` : "See entitlements in billing"}${annual ? ` · ${annual} / year` : ""}`,
+      isPopular: plan.key === "professional",
+      features: [...(plan.features ?? [])],
+      ctaLabel: monthly ? "Manage subscription" : "View billing",
+    };
+  });
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-200 antialiased selection:bg-emerald-500/20 selection:text-emerald-400">
       <main className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8 space-y-16">
@@ -70,6 +50,11 @@ export default function PricingPage() {
         </div>
 
         {/* Pricing Architecture Stream Grid */}
+        {pricingPlans.length === 0 && (
+          <div className="rounded-xl border border-amber-500/20 bg-neutral-950/40 p-6 text-center text-sm text-neutral-300">
+            Pricing plans are not available yet. Prices are configured by an administrator in billing settings and are never estimated here.
+          </div>
+        )}
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 items-stretch">
           {pricingPlans.map((tier) => (
             <Card 
@@ -95,7 +80,7 @@ export default function PricingPage() {
                 </span>
                 <div className="flex items-baseline gap-1 pt-1">
                   <span className="text-3xl font-black text-neutral-100 tracking-tight">{tier.price}</span>
-                  {tier.price !== "Custom" && (
+                  {tier.price !== "Not yet priced" && (
                     <span className="text-neutral-500 text-xs font-mono">/ mo</span>
                   )}
                 </div>
@@ -117,16 +102,16 @@ export default function PricingPage() {
               </CardContent>
 
               <CardFooter className="p-6 pt-0">
-                <Button 
-                  variant={tier.isPopular ? "default" : "outline"} 
-                  className={`w-full font-bold text-xs h-10 tracking-tight transition-all duration-200 ${
-                    tier.isPopular 
+                <Link
+                  href="/billing"
+                  className={`w-full font-bold text-xs h-10 tracking-tight transition-all duration-200 flex items-center justify-center rounded-md ${
+                    tier.isPopular
                       ? "bg-emerald-500 hover:bg-emerald-600 text-neutral-950 shadow-lg shadow-emerald-500/10 border-none"
-                      : "border-neutral-800 bg-neutral-900/20 hover:bg-neutral-900 hover:text-white text-neutral-300"
+                      : "border border-neutral-800 bg-neutral-900/20 hover:bg-neutral-900 hover:text-white text-neutral-300"
                   }`}
                 >
                   {tier.ctaLabel}
-                </Button>
+                </Link>
               </CardFooter>
             </Card>
           ))}

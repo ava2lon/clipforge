@@ -130,6 +130,10 @@ export async function GET() {
       "/webhook-deliveries/{id}/redeliver": { post: op("Manually redeliver a failed/dead delivery", ["202"], { parameters: idParam("id") }) },
       "/events": { get: op("Pollable event feed", ["200"]) },
       "/usage": { get: op("API usage summary for this key", ["200"]) },
+      "/subscription": { get: op("Current subscription, plan, usage and provider status for this key scope", ["200", "503"]) },
+      "/subscription/checkout": { post: op("Start provider checkout for a plan (execute scope; prices are server-side only)", ["201", "402", "503"]) },
+      "/entitlements": { get: op("Resolved plan entitlements and credit balance", ["200", "503"]) },
+      "/invoices": { get: op("Billing invoices for this key scope", ["200", "503"]) },
     },
   };
   return NextResponse.json(doc, { headers: { "Cache-Control": "public, max-age=300" } });
