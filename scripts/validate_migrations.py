@@ -19,6 +19,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS = ROOT / "supabase" / "migrations"
 
+EXPECTED_PHASE14_TABLES = [
+    "marketplace_creators",
+    "marketplace_resources",
+    "marketplace_resource_versions",
+    "marketplace_resource_payloads",
+    "marketplace_installations",
+    "marketplace_purchases",
+    "marketplace_reviews",
+    "marketplace_moderation_records",
+]
+
 EXPECTED_PHASE13_TABLES = [
     "billing_plans",
     "billing_customers",
@@ -102,12 +113,20 @@ def main() -> int:
                 errors.append(f"{path.name}: missing integer minor-unit money columns")
             if "apply_credit_transaction" not in text:
                 errors.append(f"{path.name}: missing credit ledger function")
+        if "marketplace_phase14" in path.name:
+            for table in EXPECTED_PHASE14_TABLES:
+                if f"create table if not exists public.{table}" not in text:
+                    errors.append(f"{path.name}: missing expected table public.{table}")
+            if "enable row level security" not in text:
+                errors.append(f"{path.name}: RLS is not enabled")
+            if "revoke all on public.marketplace_resource_payloads" not in text:
+                errors.append(f"{path.name}: payload table must stay service-role only")
     if errors:
         print("Migration validation FAILED:")
         for error in errors:
             print(f" - {error}")
         return 1
-    print(f"Migration validation passed ({len(files)} file(s), Phase 10 + Phase 12 + Phase 13 tables/RLS intact).")
+    print(f"Migration validation passed ({len(files)} file(s), Phase 10 + Phase 12 + Phase 13 + Phase 14 tables/RLS intact).")
     return 0
 
 

@@ -30,6 +30,12 @@ export const EVENT_TYPES = [
   "invoice.created",
   "usage.threshold_reached",
   "entitlement.updated",
+  "marketplace.resource.published",
+  "marketplace.resource.updated",
+  "marketplace.resource.removed",
+  "marketplace.purchase.completed",
+  "marketplace.purchase.refunded",
+  "marketplace.review.created",
   "test.ping",
 ] as const;
 export type DeveloperEventType = (typeof EVENT_TYPES)[number];

@@ -14,6 +14,7 @@ import {
   Scissors,
   Send,
   Settings,
+  Store,
   Upload,
   Users,
 } from "lucide-react";
@@ -39,6 +40,7 @@ const items: NavItem[] = [
   { title: "Workspace", href: "/dashboard/workspace", icon: Users },
   { title: "Reviews", href: "/dashboard/reviews", icon: ClipboardCheck },
   { title: "Developers", href: "/dashboard/developers", icon: Code2 },
+  { title: "Marketplace", href: "/dashboard/marketplace", icon: Store },
   { title: "Billing", href: "/billing", icon: CreditCard },
   { title: "Engine Settings", href: "/dashboard/settings", icon: Settings },
 ];

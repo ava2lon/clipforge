@@ -134,6 +134,14 @@ export async function GET() {
       "/subscription/checkout": { post: op("Start provider checkout for a plan (execute scope; prices are server-side only)", ["201", "402", "503"]) },
       "/entitlements": { get: op("Resolved plan entitlements and credit balance", ["200", "503"]) },
       "/invoices": { get: op("Billing invoices for this key scope", ["200", "503"]) },
+      "/marketplace/resources": {
+        get: op("List published marketplace resources (search, category, tag, pricing, sort, pagination)", ["200", "400", "429"]),
+        post: op("Submit a marketplace resource (creator profile required) or {action:\"version\"} to submit a payload version for moderation (execute scope)", ["201", "400", "403", "409", "429"], { requestBody: { content: { "application/json": { schema: { type: "object", properties: { slug: { type: "string" }, name: { type: "string" }, description: { type: "string" }, category: { type: "string" }, tags: { type: "array", items: { type: "string" } }, pricing_model: { type: "string", enum: ["free", "one_time", "subscription_included"] }, price_minor: { type: ["integer", "null"] }, currency: { type: "string" }, license: { type: "string" }, attestation: { type: "boolean" }, action: { type: "string", enum: ["version"] }, resource_id: { type: "string" }, version: { type: "string" }, payload: { type: "object" }, changelog: { type: "string" } } } } } } }),
+      },
+      "/marketplace/resources/{id}": { get: op("Marketplace resource detail by id or slug (metadata only; payload requires entitlement)", ["200", "404"], { parameters: idParam("id") }) },
+      "/marketplace/resources/{id}/versions": { get: op("Published resource versions (metadata + compatibility, no payload)", ["200", "404"], { parameters: idParam("id") }) },
+      "/marketplace/resources/{id}/install": { post: op("Install a resource version into this key scope (idempotent; 402 when purchase/subscription required)", ["201", "402", "404"], { parameters: idParam("id") }) },
+      "/marketplace/installations": { get: op("Installed resources for this key scope with update availability", ["200", "429"]) },
     },
   };
   return NextResponse.json(doc, { headers: { "Cache-Control": "public, max-age=300" } });
