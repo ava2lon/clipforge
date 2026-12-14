@@ -794,3 +794,131 @@ export function getStudioAgentTemplates(): Promise<{ templates: StudioAgentTempl
     30_000,
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Phase 9: predictive analytics                                       */
+/* ------------------------------------------------------------------ */
+
+export function ingestStudioAnalyticsRecords(
+  ownerUserId: string,
+  records: Record<string, unknown>[],
+): Promise<{ accepted: number; rejected: Array<{ index: number; error: string }>; total_stored: number }> {
+  return studioRequest("/agent/analytics/records", {
+    method: "POST",
+    body: JSON.stringify({ owner_user_id: ownerUserId, records }),
+  }, 60_000);
+}
+
+export function listStudioAnalyticsRecords(
+  ownerUserId: string,
+  platform?: string,
+  limit = 200,
+): Promise<{ records: Record<string, unknown>[]; total: number }> {
+  const qs = new URLSearchParams({ owner_user_id: ownerUserId, limit: String(limit) });
+  if (platform) qs.set("platform", platform);
+  return studioRequest<{ records: Record<string, unknown>[]; total: number }>(
+    `/agent/analytics/records?${qs.toString()}`,
+    { method: "GET" },
+    30_000,
+  );
+}
+
+export function predictStudioAnalytics(
+  ownerUserId: string,
+  features: Record<string, unknown>,
+): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>("/agent/analytics/predict", {
+    method: "POST",
+    body: JSON.stringify({ owner_user_id: ownerUserId, ...features }),
+  }, 30_000);
+}
+
+export function getStudioAnalyticsInsights(ownerUserId: string): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>("/agent/analytics/insights", {
+    method: "POST",
+    body: JSON.stringify({ owner_user_id: ownerUserId }),
+  }, 30_000);
+}
+
+export function createStudioExperiment(
+  ownerUserId: string,
+  experiment: Record<string, unknown>,
+): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>("/agent/analytics/experiments", {
+    method: "POST",
+    body: JSON.stringify({ owner_user_id: ownerUserId, ...experiment }),
+  }, 30_000);
+}
+
+export function getStudioExperiment(
+  ownerUserId: string,
+  experimentId: string,
+): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>(
+    `/agent/analytics/experiments/${encodeURIComponent(experimentId)}?owner_user_id=${encodeURIComponent(ownerUserId)}`,
+    { method: "GET" },
+    30_000,
+  );
+}
+
+export function addStudioExperimentObservation(
+  ownerUserId: string,
+  experimentId: string,
+  observation: Record<string, unknown>,
+): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>(
+    `/agent/analytics/experiments/${encodeURIComponent(experimentId)}/observations`,
+    { method: "POST", body: JSON.stringify({ owner_user_id: ownerUserId, ...observation }) },
+    30_000,
+  );
+}
+
+export function evaluateStudioExperiment(
+  ownerUserId: string,
+  experimentId: string,
+): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>(
+    `/agent/analytics/experiments/${encodeURIComponent(experimentId)}/evaluate`,
+    { method: "POST", body: JSON.stringify({ owner_user_id: ownerUserId }) },
+    30_000,
+  );
+}
+
+export function listStudioOptimizationProfiles(ownerUserId: string): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>(
+    `/agent/analytics/profiles?owner_user_id=${encodeURIComponent(ownerUserId)}`,
+    { method: "GET" },
+    30_000,
+  );
+}
+
+export function proposeStudioOptimizationProfile(ownerUserId: string): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>("/agent/analytics/profiles/propose", {
+    method: "POST",
+    body: JSON.stringify({ owner_user_id: ownerUserId }),
+  }, 30_000);
+}
+
+export function applyStudioOptimizationProfile(ownerUserId: string, version: number): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>(`/agent/analytics/profiles/${version}/apply`, {
+    method: "POST",
+    body: JSON.stringify({ owner_user_id: ownerUserId }),
+  }, 30_000);
+}
+
+export function rollbackStudioOptimizationProfile(ownerUserId: string): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>("/agent/analytics/profiles/rollback", {
+    method: "POST",
+    body: JSON.stringify({ owner_user_id: ownerUserId }),
+  }, 30_000);
+}
+
+export function getStudioAnalyticsReview(
+  ownerUserId: string,
+  workerJobId?: string | null,
+): Promise<Record<string, any>> {
+  return studioRequest<Record<string, any>>("/agent/analytics-review", {
+    method: "POST",
+    body: JSON.stringify({ owner_user_id: ownerUserId, ...(workerJobId ? { worker_job_id: workerJobId } : {}) }),
+  }, 60_000);
+}
