@@ -602,3 +602,195 @@ export async function downloadStudioGeneratedVisual(
     signal,
   );
 }
+
+export interface StudioAgentClip {
+  filename: string;
+  score?: number;
+  status: string;
+  metadata_status?: string;
+  metadata?: { title?: string | null; description?: string | null; hashtags?: string[]; hook?: string | null } | null;
+  edit_id?: string | null;
+  render_status?: string;
+  publish_approved?: boolean;
+  publish_status?: string;
+  publish_payload?: {
+    provider?: string | null;
+    preset_id?: string | null;
+    caption?: string;
+    hashtags?: string[];
+    scheduled_at?: string | null;
+    timezone?: string;
+    worker_job_id?: string;
+    supabase_job_id?: string | null;
+    clip_filename?: string;
+    edit_id?: string | null;
+    status?: string;
+  } | null;
+}
+
+export interface StudioAgentWorkflow {
+  workflow_id: string;
+  owner_user_id: string;
+  name: string;
+  template?: string;
+  state: string;
+  stage: string;
+  config: {
+    source: { type: string; worker_job_id?: string; supabase_job_id?: string | null; url?: string };
+    prompt?: string | null;
+    target_count: number;
+    approval_policy: string;
+    publish_authorized?: boolean;
+    editing_preset?: string | null;
+    export_preset?: string | null;
+    aspect_ratio?: string;
+    publish?: { provider?: string | null; preset_id?: string | null; scheduled_at?: string | null; timezone?: string } | null;
+    budget?: { max_metadata_calls: number; max_renders: number };
+    [key: string]: unknown;
+  };
+  steps: Array<{ id: string; tool: string; status: string; attempts: number; detail?: string | null; error?: string | null }>;
+  clips: StudioAgentClip[];
+  worker_job_id?: string | null;
+  usage?: { metadata_calls: number; renders_submitted: number; [key: string]: unknown };
+  failure_reason?: string | null;
+  history?: Array<{ ts: number; event: string; detail?: string }>;
+  created_at?: number;
+  updated_at?: number;
+}
+
+export interface StudioAgentMemory {
+  owner_user_id: string;
+  preferences: Record<string, unknown>;
+  updated_at?: number | null;
+}
+
+export function createStudioAgentWorkflow(
+  ownerUserId: string,
+  name: string,
+  config: Record<string, unknown>,
+): Promise<StudioAgentWorkflow> {
+  return studioRequest<StudioAgentWorkflow>("/agent/workflows", {
+    method: "POST",
+    body: JSON.stringify({ owner_user_id: ownerUserId, name, config }),
+  }, 30_000);
+}
+
+export function listStudioAgentWorkflows(
+  ownerUserId: string,
+): Promise<{ workflows: StudioAgentWorkflow[] }> {
+  return studioRequest<{ workflows: StudioAgentWorkflow[] }>(
+    `/agent/workflows?owner_user_id=${encodeURIComponent(ownerUserId)}`,
+    { method: "GET" },
+    30_000,
+  );
+}
+
+export function getStudioAgentWorkflow(
+  ownerUserId: string,
+  workflowId: string,
+): Promise<StudioAgentWorkflow> {
+  return studioRequest<StudioAgentWorkflow>(
+    `/agent/workflows/${encodeURIComponent(workflowId)}?owner_user_id=${encodeURIComponent(ownerUserId)}`,
+    { method: "GET" },
+    30_000,
+  );
+}
+
+export function agentWorkflowAction(
+  ownerUserId: string,
+  workflowId: string,
+  action: "start" | "pause" | "resume" | "cancel",
+): Promise<StudioAgentWorkflow> {
+  return studioRequest<StudioAgentWorkflow>(
+    `/agent/workflows/${encodeURIComponent(workflowId)}/${action}`,
+    { method: "POST", body: JSON.stringify({ owner_user_id: ownerUserId }) },
+    30_000,
+  );
+}
+
+export function approveStudioAgentWorkflow(
+  ownerUserId: string,
+  workflowId: string,
+  approved: string[],
+  rejected: string[],
+): Promise<StudioAgentWorkflow> {
+  return studioRequest<StudioAgentWorkflow>(
+    `/agent/workflows/${encodeURIComponent(workflowId)}/approve`,
+    { method: "POST", body: JSON.stringify({ owner_user_id: ownerUserId, approved, rejected }) },
+    30_000,
+  );
+}
+
+export function regenerateStudioAgentClip(
+  ownerUserId: string,
+  workflowId: string,
+  filename: string,
+): Promise<StudioAgentWorkflow> {
+  return studioRequest<StudioAgentWorkflow>(
+    `/agent/workflows/${encodeURIComponent(workflowId)}/regenerate-clip`,
+    { method: "POST", body: JSON.stringify({ owner_user_id: ownerUserId, filename }) },
+    120_000,
+  );
+}
+
+export function getStudioAgentMemory(ownerUserId: string): Promise<StudioAgentMemory> {
+  return studioRequest<StudioAgentMemory>(
+    `/agent/memory/${encodeURIComponent(ownerUserId)}`,
+    { method: "GET" },
+    30_000,
+  );
+}
+
+export function updateStudioAgentMemory(
+  ownerUserId: string,
+  preferences: Record<string, unknown>,
+): Promise<StudioAgentMemory> {
+  return studioRequest<StudioAgentMemory>(
+    `/agent/memory/${encodeURIComponent(ownerUserId)}`,
+    { method: "PUT", body: JSON.stringify({ owner_user_id: ownerUserId, preferences }) },
+    30_000,
+  );
+}
+
+export async function deleteStudioAgentMemory(ownerUserId: string): Promise<StudioAgentMemory> {
+  const { apiKey, baseUrl } = studioConfig();
+  const response = await fetch(`${baseUrl}/agent/memory/${encodeURIComponent(ownerUserId)}`, {
+    method: "DELETE",
+    headers: { "X-API-Key": apiKey },
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!response.ok) throw new Error(`Studio agent memory delete returned HTTP ${response.status}.`);
+  return (await response.json()) as StudioAgentMemory;
+}
+
+export interface StudioAgentStrategy {
+  worker_job_id: string;
+  recommendations: Array<{ kind: string; recommendation: string; basis: string }>;
+  measured_feedback: Record<string, unknown>;
+  note: string;
+}
+
+export function getStudioAgentStrategy(
+  ownerUserId: string,
+  workerJobId: string,
+): Promise<StudioAgentStrategy> {
+  return studioRequest<StudioAgentStrategy>("/agent/strategy", {
+    method: "POST",
+    body: JSON.stringify({ owner_user_id: ownerUserId, worker_job_id: workerJobId, records: [] }),
+  }, 30_000);
+}
+
+export interface StudioAgentTemplate {
+  id: string;
+  label: string;
+  config: Record<string, unknown>;
+}
+
+export function getStudioAgentTemplates(): Promise<{ templates: StudioAgentTemplate[] }> {
+  return studioRequest<{ templates: StudioAgentTemplate[] }>(
+    "/agent/templates",
+    { method: "GET" },
+    30_000,
+  );
+}

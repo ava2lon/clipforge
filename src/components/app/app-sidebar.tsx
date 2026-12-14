@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  Bot,
   FolderKanban,
   LayoutDashboard,
   Palette,
@@ -28,6 +29,7 @@ const items: NavItem[] = [
   { title: "AI Generated Clips", href: "/dashboard/clips", icon: Scissors },
   { title: "Brand Kit", href: "/dashboard/brand-kit", icon: Palette },
   { title: "Publishing", href: "/dashboard/publishing", icon: Send },
+  { title: "Content Agent", href: "/dashboard/agent", icon: Bot },
   { title: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
   { title: "Engine Settings", href: "/dashboard/settings", icon: Settings },
 ];
