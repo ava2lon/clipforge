@@ -64,6 +64,9 @@ jobs:
       - name: TypeScript
         run: npm run typecheck
 
+      - name: Validate database migrations
+        run: python3 scripts/validate_migrations.py
+
       - name: Validate Playwright test discovery
         run: npx playwright test --list
 
@@ -84,6 +87,12 @@ jobs:
 
       - name: Run upload finalization recovery tests
         run: npx playwright test e2e/upload-storage-path.spec.ts --reporter=line
+
+      - name: Run collaboration contract tests
+        run: npx playwright test e2e/collaboration-phase10.spec.ts --reporter=line
+
+      - name: Run enterprise env contract tests
+        run: npx playwright test e2e/enterprise-phase11.spec.ts --reporter=line
 
   authenticated-studio-e2e:
     name: Authenticated production media lifecycle
