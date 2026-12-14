@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fetchAccessibleProject } from "@/lib/workspaces/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStudioJob, submitAutoClipJob } from "@/services/ava2lon-studio";
+import { assertCanSubmitJob, BillingError } from "@/lib/billing/service";
 
 export const runtime = "nodejs";
 
@@ -211,6 +212,14 @@ export async function POST(request: NextRequest) {
       { error: "Usage reservation is temporarily unavailable. Please retry." },
       { status: 503 },
     );
+  }
+
+  const { data: projectWsRow } = await admin.from("projects").select("workspace_id").eq("id", project.id).maybeSingle();
+  try { await assertCanSubmitJob(admin, { userId: user.id, workspaceId: projectWsRow?.workspace_id ?? null }); }
+  catch (error) {
+    if (error instanceof BillingError) return NextResponse.json({ error: error.message, code: "billing_limit" }, { status: error.status });
+    console.error("Entitlement check failed for job submission:", error);
+    return NextResponse.json({ error: "Could not verify your plan entitlement. Please retry." }, { status: 503 });
   }
 
   const { data: job, error: insertError } = await supabase

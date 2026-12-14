@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStudioJob, getStudioManifest } from "@/services/ava2lon-studio";
+import { meterJobSettlement } from "@/lib/billing/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,6 +79,7 @@ async function reconcileUsage(request: NextRequest) {
             p_completed: false,
           });
           if (settlementError) throw settlementError;
+          await meterJobSettlement(admin, { userId: reservation.user_id, workspaceId: (job as any)?.workspace_id ?? null, jobId: reservation.job_id, completed: false, sourceDurationSeconds: null }).catch(() => undefined);
           settled += 1;
           continue;
         }
@@ -135,6 +137,7 @@ async function reconcileUsage(request: NextRequest) {
         p_completed: completed,
       });
       if (settlementError) throw settlementError;
+      await meterJobSettlement(admin, { userId: reservation.user_id, workspaceId: (job as any)?.workspace_id ?? null, jobId: reservation.job_id, completed, sourceDurationSeconds }).catch(() => undefined);
 
       settled += 1;
     } catch (error) {

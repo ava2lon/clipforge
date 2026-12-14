@@ -14,6 +14,7 @@ import {
 } from "./crypto";
 import { emitDeveloperEvent } from "./events";
 import { API_SCOPES, EVENT_TYPES, validateWebhookUrlShape, type ApiScope } from "./policy";
+import { assertWebhookCap, BillingError } from "@/lib/billing/service";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -96,6 +97,8 @@ export async function createWebhookEndpoint(admin: Admin, input: {
     throw new DeveloperAdminError("Webhook URL must be public HTTPS on port 443 without credentials, fragments, or IP literals.");
   }
   await assertWorkspaceAccess(admin, input.workspaceId ?? null, input.userId);
+  try { await assertWebhookCap(admin, { userId: input.userId, workspaceId: input.workspaceId ?? null }); }
+  catch (error) { if (error instanceof BillingError) throw new DeveloperAdminError(error.message, error.status); throw error; }
   const secret = generateWebhookSecret();
   let ciphertext: string;
   try { ciphertext = encryptWebhookSecret(secret); }

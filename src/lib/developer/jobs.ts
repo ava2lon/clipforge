@@ -18,6 +18,7 @@ import { downloadStudioJob, getStudioJob, getStudioManifest, submitAutoClipJob }
 import type { DeveloperContext } from "./auth";
 import { emitDeveloperEventBestEffort } from "./events";
 import { deterministicUuid, sha256Hex } from "./crypto";
+import { assertCanSubmitJob, meterJobSettlement, BillingError, recordUsageEvent } from "@/lib/billing/service";
 
 type Admin = ReturnType<typeof createAdminClient>;
 const SOURCE_BUCKET = "source-ingestion-buffers";
@@ -116,6 +117,11 @@ export async function submitDeveloperJob(
     return { jobId: existing.id, workerJobId: existing.worker_node_id ?? null, status: String(existing.status ?? "processing"), idempotentReplay: true };
   }
 
+  try { await assertCanSubmitJob(admin, { userId: ctx.userId, workspaceId: (project as any).workspace_id ?? ctx.workspaceId ?? null }); }
+  catch (error) {
+    if (error instanceof BillingError) throw new DeveloperJobError(error.message, error.status, error.status === 402 ? "quota_exceeded" : error.status === 409 ? "conflict" : "validation_error");
+    throw error;
+  }
   const sourceUrl = await resolveSourceUrl(ctx, project, body);
 
   const { data: job, error: insertError } = await admin.from("jobs").insert({
@@ -169,6 +175,7 @@ export async function submitDeveloperJob(
       .eq("job_id", jobId).eq("user_id", ctx.userId).eq("state", "RESERVED");
   } catch { /* prelink is a recovery aid; deterministic ID still applies */ }
 
+  await recordUsageEvent(admin, { userId: ctx.userId, workspaceId: project.workspace_id ?? ctx.workspaceId ?? null, jobId, kind: "processing_reserved", minutes: reservedMinutes ?? 0, dedupeKey: `reserve:${jobId}` });
   const workspaceId = ctx.workspaceId ?? project.workspace_id ?? null;
   try {
     const studioJob = await submitAutoClipJob(
@@ -345,6 +352,7 @@ export async function syncDeveloperJob(
       if (settlementError) {
         return { ...base, status, progress, stage, worker_state: state, settlement_pending: true, artifact_persisted: Boolean(artifactPath) };
       }
+      await meterJobSettlement(admin, { userId: ctx.userId, workspaceId: (job as any).workspace_id ?? ctx.workspaceId ?? null, jobId: job.id, completed: status === "completed", sourceDurationSeconds });
     }
     return { ...base, status, progress, stage, worker_state: state, artifact_persisted: Boolean(artifactPath) };
   }

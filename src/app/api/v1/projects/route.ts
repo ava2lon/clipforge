@@ -4,6 +4,7 @@ import { authenticateDeveloperRequest, getCorrelationId, migrationPendingV1, res
 import { pageMeta, parsePagination } from "@/lib/developer/policy";
 import { getMembership, isMigrationPendingError } from "@/lib/workspaces/access";
 import { can, isUuid } from "@/lib/workspaces/roles";
+import { assertProjectCap, BillingError } from "@/lib/billing/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,6 +57,11 @@ export async function POST(request: Request) {
       if (!membership || !can(membership.role, "projects.create")) {
         return respond(ctx, request, v1Error(ctx, "forbidden", "You do not have permission to create projects in this workspace.", 403), "/api/v1/projects");
       }
+    }
+    try { await assertProjectCap(ctx.admin, { userId: ctx.userId, workspaceId }); }
+    catch (error) {
+      if (error instanceof BillingError) return respond(ctx, request, v1Error(ctx, "quota_exceeded", error.message, 402), "/api/v1/projects");
+      throw error;
     }
     const row: Record<string, unknown> = { user_id: ctx.userId, title };
     if (workspaceId) row.workspace_id = workspaceId;

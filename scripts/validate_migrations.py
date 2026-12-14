@@ -19,6 +19,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS = ROOT / "supabase" / "migrations"
 
+EXPECTED_PHASE13_TABLES = [
+    "billing_plans",
+    "billing_customers",
+    "subscriptions",
+    "payment_transactions",
+    "billing_invoices",
+    "billing_refunds",
+    "billing_webhook_events",
+    "credit_accounts",
+    "credit_transactions",
+    "usage_events",
+    "billing_audit_log",
+]
+
 EXPECTED_PHASE12_TABLES = [
     "developer_api_keys",
     "developer_api_usage",
@@ -78,12 +92,22 @@ def main() -> int:
                 errors.append(f"{path.name}: RLS is not enabled")
             if "dedupe_key" not in text:
                 errors.append(f"{path.name}: missing outbox dedupe_key")
+        if "billing_phase13" in path.name:
+            for table in EXPECTED_PHASE13_TABLES:
+                if f"create table if not exists public.{table}" not in text:
+                    errors.append(f"{path.name}: missing expected table public.{table}")
+            if "enable row level security" not in text:
+                errors.append(f"{path.name}: RLS is not enabled")
+            if "amount_minor" not in text:
+                errors.append(f"{path.name}: missing integer minor-unit money columns")
+            if "apply_credit_transaction" not in text:
+                errors.append(f"{path.name}: missing credit ledger function")
     if errors:
         print("Migration validation FAILED:")
         for error in errors:
             print(f" - {error}")
         return 1
-    print(f"Migration validation passed ({len(files)} file(s), Phase 10 + Phase 12 tables/RLS intact).")
+    print(f"Migration validation passed ({len(files)} file(s), Phase 10 + Phase 12 + Phase 13 tables/RLS intact).")
     return 0
 
 

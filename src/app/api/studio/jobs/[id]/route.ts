@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fetchAccessibleProject } from "@/lib/workspaces/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { downloadStudioJob, getStudioJob, getStudioManifest } from "@/services/ava2lon-studio";
+import { meterJobSettlement } from "@/lib/billing/service";
 
 export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string }> };
@@ -137,6 +138,8 @@ export async function GET(_request: Request, { params }: RouteContext) {
           { status: 503, headers: { "Retry-After": "10", "Cache-Control": "no-store" } },
         );
       }
+      const { data: projectWsRow } = await admin.from("projects").select("workspace_id").eq("id", job.project_id).maybeSingle();
+      await meterJobSettlement(admin, { userId: user.id, workspaceId: projectWsRow?.workspace_id ?? null, jobId: job.id, completed: status === "completed", sourceDurationSeconds });
     }
 
     return NextResponse.json({

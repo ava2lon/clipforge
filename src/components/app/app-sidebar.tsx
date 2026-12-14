@@ -6,6 +6,7 @@ import {
   BarChart3,
   Bot,
   ClipboardCheck,
+  CreditCard,
   Code2,
   FolderKanban,
   LayoutDashboard,
@@ -38,6 +39,7 @@ const items: NavItem[] = [
   { title: "Workspace", href: "/dashboard/workspace", icon: Users },
   { title: "Reviews", href: "/dashboard/reviews", icon: ClipboardCheck },
   { title: "Developers", href: "/dashboard/developers", icon: Code2 },
+  { title: "Billing", href: "/billing", icon: CreditCard },
   { title: "Engine Settings", href: "/dashboard/settings", icon: Settings },
 ];
 
