@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Bell, Command, Menu, UploadCloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/brand/logo";
+import { SignOutButton } from "@/components/app/sign-out-button";
 
 interface AppHeaderProps {
   title: string;
@@ -66,6 +67,8 @@ export function AppHeader({ title, onOpenSidebar }: AppHeaderProps) {
             {/* Active Indicator Pulse Node */}
             <span className="absolute top-1.5 right-1.5 d-flex h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-sm shadow-emerald-500/50" />
           </Button>
+
+          <SignOutButton className="hidden sm:inline-flex" />
 
           {/* Core Master Action: Ingestion Upload Trigger Pipeline */}
           <Button 

@@ -29,9 +29,9 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: {
     default: "ClipForge AI | Distributed Short-Form Video Processing Mesh",
-    template: "%s | ClipForge Core"
+    template: "%s | ClipForge"
   },
-  description: "AI-driven automated video clipping engine. Orchestrates automated transcription pipelines, semantic highlight ranking metrics, and stateless parallel FFmpeg 9:16 rendering clusters.",
+  description: "ClipForge turns long-form video into short-form content: AI transcription and scene analysis, ranked highlight discovery, professional Studio editing, branded rendering, and approval-controlled publishing workflows.",
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://clipforge.ai"),
   robots: {
     index: true,

@@ -1,30 +1,40 @@
 import { LandingPage } from "@/components/marketing/landing-page";
+import { createClient } from "@/lib/supabase/server";
 
-// Production Metadata Engine Definition
 export const metadata = {
-  title: "ClipForge AI | Distributed Short-Form Video Processing Mesh",
-  description: "Automate short-form video generation at scale. ClipForge orchestrates automated transcription pipelines, semantic highlight ranking metrics, and stateless parallel FFmpeg 9:16 rendering clusters.",
+  title: "ClipForge — Turn Long-Form Video Into Short-Form Content",
+  description:
+    "ClipForge is an AI video production platform: ingest video, transcribe and analyze it, discover ranked highlights, edit and caption clips in Studio, then render and prepare them for distribution with human approval.",
   openGraph: {
-    title: "ClipForge AI | Distributed Short-Form Video Processing Mesh",
-    description: "Automate short-form video generation at scale. Orchestrate automated transcription pipelines and stateless parallel FFmpeg 9:16 rendering clusters.",
+    title: "ClipForge — Turn Long-Form Video Into Short-Form Content",
+    description:
+      "AI clip discovery, professional Studio editing, branded renders, and approval-controlled publishing workflows for creators, teams, and agencies.",
     url: "https://clipforge.ai",
-    siteName: "ClipForge AI",
+    siteName: "ClipForge",
     locale: "en_US",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "ClipForge AI | Distributed Short-Form Video Processing Mesh",
-    description: "Automate short-form video generation at scale with decoupled cloud compute networks.",
+    title: "ClipForge — Turn Long-Form Video Into Short-Form Content",
+    description:
+      "Ingest, analyze, discover highlights, edit, render, and prepare short-form video — with human approval where it matters.",
     creator: "@clipforge",
   },
 };
 
-export default function HomePage() {
+export default async function HomePage() {
+  let isAuthenticated = false;
+  try {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    isAuthenticated = Boolean(user);
+  } catch {
+    isAuthenticated = false;
+  }
   return (
-    // Explicit system shell matching your Tailwind CSS v4 design boundaries
-    <div className="min-h-screen bg-neutral-950 text-neutral-200 antialiased selection:bg-emerald-500/20 selection:text-emerald-400 overflow-x-hidden">
-      <LandingPage />
+    <div className="min-h-screen overflow-x-hidden bg-neutral-950 text-neutral-200 antialiased selection:bg-emerald-500/20 selection:text-emerald-400">
+      <LandingPage isAuthenticated={isAuthenticated} />
     </div>
   );
 }
