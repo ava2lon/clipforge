@@ -10,6 +10,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStudioClip, getStudioManifest } from "@/services/ava2lon-studio";
 import { getExportPreset } from "@/features/editor/export-presets";
+import { emitDeveloperEventBestEffort } from "@/lib/developer/events";
 import {
   ProviderApiError,
   getPublishingProvider,
@@ -192,6 +193,12 @@ export async function publishPostById(postId: string): Promise<PublishPostStatus
       published_at: new Date().toISOString(),
     });
     if (!finished) throw new PublishError("Post state changed unexpectedly while publishing.", "unknown_outcome");
+    await emitDeveloperEventBestEffort({
+      userId: String(post.user_id), type: "publishing.completed", projectId: null,
+      resourceType: "publish_post", resourceId: postId, status: "published",
+      payload: { post_id: postId, provider: String(post.provider), provider_post_id: result.providerPostId, job_id: String(post.job_id) },
+      dedupeKey: `publishing.published:${postId}`,
+    });
     return "published";
   } catch (err) {
     const { category, message } = categorizeError(err);
@@ -199,6 +206,12 @@ export async function publishPostById(postId: string): Promise<PublishPostStatus
       status: "failed",
       failure_category: category,
       failure_reason: message.slice(0, 1000),
+    });
+    await emitDeveloperEventBestEffort({
+      userId: String(post.user_id), type: "publishing.failed", projectId: null,
+      resourceType: "publish_post", resourceId: postId, status: "failed",
+      payload: { post_id: postId, provider: String(post.provider), job_id: String(post.job_id), failure_category: category },
+      dedupeKey: `publishing.failed:${postId}:${attempt + 1}`,
     });
     return "failed";
   }
@@ -292,6 +305,12 @@ export async function refreshInsightsBatch(limit = 10): Promise<{ refreshed: num
       if (!error) {
         refreshedRows += snapshots.length;
         refreshedPosts += 1;
+        await emitDeveloperEventBestEffort({
+          userId: String(post.user_id), type: "analytics.updated", projectId: null,
+          resourceType: "publish_post", resourceId: String(post.id), status: "updated",
+          payload: { post_id: String(post.id), provider: String(post.provider), metrics: snapshots.map((s: any) => ({ metric: s.metric, value: s.value, source: s.source, retrieved_at: s.retrievedAt })) },
+          dedupeKey: `analytics.updated:${post.id}:${snapshots[0]?.retrievedAt ?? "batch"}`,
+        });
       }
     } catch {
       // Insights failures never alter published status; next tick retries.

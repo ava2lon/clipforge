@@ -5,6 +5,7 @@ import {
   projectAccessForUser, requireUser,
 } from "@/lib/workspaces/access";
 import { isUuid, roleRank } from "@/lib/workspaces/roles";
+import { emitDeveloperEventBestEffort } from "@/lib/developer/events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -68,6 +69,12 @@ export async function POST(request: Request, { params }: Ctx) {
     title: `Review ${decision}`,
     body: note ?? undefined,
     dedupeKey: `review-decision:${id}:${decision}`,
+  });
+  await emitDeveloperEventBestEffort({
+    userId: String(review.requested_by), workspaceId: review.workspace_id, type: "approval.completed",
+    projectId: review.project_id, resourceType: "review_request", resourceId: id, status: decision,
+    payload: { review_id: id, decision, deliverable_kind: review.deliverable_kind ?? null, version: review.version ?? null },
+    dedupeKey: `approval.completed:${id}:${decision}`,
   });
   return jsonOk({ review: updated, publishes: false });
 }
