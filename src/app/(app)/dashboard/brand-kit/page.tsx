@@ -1,4 +1,5 @@
 import { BrandKitEditor } from "@/features/brand-kit/brand-kit-editor";
+import { BrandProfilesPanel } from "@/features/workspaces/brand-profiles-panel";
 
 export default function BrandKitPage() {
   return (
@@ -12,6 +13,7 @@ export default function BrandKitPage() {
         </p>
       </header>
       <BrandKitEditor />
+      <BrandProfilesPanel />
     </div>
   );
 }

@@ -1,20 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAccessibleProject } from "@/lib/workspaces/access";
 import { generateStudioVisual, listStudioGeneratedVisuals } from "@/services/ava2lon-studio";
 
 export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ id: string }> };
 
-async function authorizeJob(id: string): Promise<{ workerId: string } | NextResponse> {
+async function authorizeJob(id: string, minimumRole: "viewer" | "editor" = "viewer"): Promise<{ workerId: string } | NextResponse> {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { data: job, error: jobError } = await supabase
     .from("jobs").select("id, project_id, worker_node_id").eq("id", id).maybeSingle();
   if (jobError || !job?.worker_node_id) return NextResponse.json({ error: "Job not found." }, { status: 404 });
-  const { data: project, error: projectError } = await supabase
-    .from("projects").select("id").eq("id", job.project_id).eq("user_id", user.id).maybeSingle();
-  if (projectError || !project) return NextResponse.json({ error: "Job not found." }, { status: 404 });
+  const project = await fetchAccessibleProject(supabase, job.project_id, user.id, minimumRole);
+  if (!project) return NextResponse.json({ error: "Job not found." }, { status: 404 });
   return { workerId: job.worker_node_id };
 }
 
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     }
     if (body.style.trim()) payload.style = body.style;
   }
-  const auth = await authorizeJob(id);
+  const auth = await authorizeJob(id, "editor");
   if (auth instanceof NextResponse) return auth;
   try {
     const result = await generateStudioVisual(auth.workerId, body.filename, payload);

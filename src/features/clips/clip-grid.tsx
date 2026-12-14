@@ -133,10 +133,12 @@ export function ClipGrid() {
         const { data: { user }, error: authError } = await supabase.auth.getUser();
         if (authError || !user) throw new Error("Your session has expired. Sign in again.");
 
+        // RLS scopes rows to projects the user owns or can access through a
+        // workspace (Phase 10 policies are additive to the owner policies),
+        // so shared projects appear here without an owner-only filter.
         const { data, error: jobsError } = await supabase
           .from("jobs")
           .select("id, project_id, created_at, projects!inner(title, user_id)")
-          .eq("projects.user_id", user.id)
           .eq("status", "completed")
           .order("created_at", { ascending: false })
           .limit(30);

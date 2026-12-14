@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   BarChart3,
   Bot,
+  ClipboardCheck,
   FolderKanban,
   LayoutDashboard,
   Palette,
@@ -12,8 +13,10 @@ import {
   Send,
   Settings,
   Upload,
+  Users,
 } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
+import { WorkspaceSwitcher } from "@/components/app/workspace-switcher";
 import { cn } from "@/lib/utils";
 
 type NavItem = {
@@ -31,6 +34,8 @@ const items: NavItem[] = [
   { title: "Publishing", href: "/dashboard/publishing", icon: Send },
   { title: "Content Agent", href: "/dashboard/agent", icon: Bot },
   { title: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
+  { title: "Workspace", href: "/dashboard/workspace", icon: Users },
+  { title: "Reviews", href: "/dashboard/reviews", icon: ClipboardCheck },
   { title: "Engine Settings", href: "/dashboard/settings", icon: Settings },
 ];
 
@@ -68,12 +73,7 @@ export function AppSidebar() {
           })}
         </nav>
       </div>
-      <div className="rounded-xl border border-neutral-900 bg-neutral-950/40 p-4">
-        <p className="text-xs font-semibold text-neutral-200">Workspace</p>
-        <p className="mt-1 text-[11px] leading-relaxed text-neutral-500">
-          Manage projects, ingest source videos, review clips, maintain brand defaults, and inspect provider analytics.
-        </p>
-      </div>
+      <WorkspaceSwitcher />
     </aside>
   );
 }
