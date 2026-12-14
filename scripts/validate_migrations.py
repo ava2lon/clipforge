@@ -19,6 +19,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS = ROOT / "supabase" / "migrations"
 
+EXPECTED_PHASE12_TABLES = [
+    "developer_api_keys",
+    "developer_api_usage",
+    "developer_idempotency_keys",
+    "developer_events",
+    "webhook_endpoints",
+    "webhook_deliveries",
+]
+
 EXPECTED_PHASE10_TABLES = [
     "workspaces",
     "workspace_members",
@@ -61,12 +70,20 @@ def main() -> int:
                 errors.append(f"{path.name}: RLS is not enabled")
             if "can_access_project" not in text:
                 errors.append(f"{path.name}: missing can_access_project helper")
+        if "developer_platform_phase12" in path.name:
+            for table in EXPECTED_PHASE12_TABLES:
+                if f"create table if not exists public.{table}" not in text:
+                    errors.append(f"{path.name}: missing expected table public.{table}")
+            if "enable row level security" not in text:
+                errors.append(f"{path.name}: RLS is not enabled")
+            if "dedupe_key" not in text:
+                errors.append(f"{path.name}: missing outbox dedupe_key")
     if errors:
         print("Migration validation FAILED:")
         for error in errors:
             print(f" - {error}")
         return 1
-    print(f"Migration validation passed ({len(files)} file(s), Phase 10 tables/RLS intact).")
+    print(f"Migration validation passed ({len(files)} file(s), Phase 10 + Phase 12 tables/RLS intact).")
     return 0
 
 

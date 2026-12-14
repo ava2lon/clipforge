@@ -13,6 +13,7 @@ import {
   requireUser,
 } from "@/lib/workspaces/access";
 import { isUuid, roleRank } from "@/lib/workspaces/roles";
+import { emitDeveloperEventBestEffort } from "@/lib/developer/events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -104,5 +105,11 @@ export async function POST(request: Request) {
       dedupeKey: `review:${data.id}`,
     });
   }
+  await emitDeveloperEventBestEffort({
+    userId: session.userId, workspaceId: project.workspace_id, type: "approval.required",
+    projectId: project.id, resourceType: "review_request", resourceId: String(data.id), status: "pending",
+    payload: { review_id: String(data.id), deliverable_kind: kind, version: data.version, assignee_id: assigneeId },
+    dedupeKey: `approval.required:${data.id}`,
+  });
   return jsonOk({ review: data }, 201);
 }
