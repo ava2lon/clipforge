@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PredictivePanel } from "@/features/analytics/predictive-panel";
 
 /**
  * Phase 5 analytics: renders only provider-returned snapshots stored by the
@@ -242,6 +243,8 @@ export default async function AnalyticsPage() {
           </CardContent>
         </Card>
       )}
+
+      <PredictivePanel />
     </div>
   );
 }
