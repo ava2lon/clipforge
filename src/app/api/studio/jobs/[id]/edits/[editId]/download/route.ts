@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAccessibleProject } from "@/lib/workspaces/access";
 import { downloadStudioClipEdit } from "@/services/ava2lon-studio";
 
 export const runtime = "nodejs";
@@ -17,9 +18,8 @@ export async function GET(_request: Request, { params }: RouteContext) {
   const { data: job, error: jobError } = await supabase
     .from("jobs").select("id, project_id, worker_node_id").eq("id", id).maybeSingle();
   if (jobError || !job?.worker_node_id) return NextResponse.json({ error: "Edit not found." }, { status: 404 });
-  const { data: project, error: projectError } = await supabase
-    .from("projects").select("id").eq("id", job.project_id).eq("user_id", user.id).maybeSingle();
-  if (projectError || !project) return NextResponse.json({ error: "Edit not found." }, { status: 404 });
+  const project = await fetchAccessibleProject(supabase, job.project_id, user.id, "viewer");
+  if (!project) return NextResponse.json({ error: "Edit not found." }, { status: 404 });
 
   const { data: saved, error: editError } = await supabase.from("studio_clip_edits")
     .select("artifact_path, state").eq("job_id", job.id).eq("edit_id", editId).maybeSingle();

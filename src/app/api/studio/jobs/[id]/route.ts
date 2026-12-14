@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAccessibleProject } from "@/lib/workspaces/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { downloadStudioJob, getStudioJob, getStudioManifest } from "@/services/ava2lon-studio";
 
@@ -25,26 +26,21 @@ export async function GET(_request: Request, { params }: RouteContext) {
     return NextResponse.json({ error: "Job not found." }, { status: 404 });
   }
 
-  const { data: project, error: projectError } = await supabase
-    .from("projects")
-    .select("id")
-    .eq("id", job.project_id)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const project = await fetchAccessibleProject(supabase, job.project_id, user.id, "viewer");
 
-  if (projectError || !project) {
+  if (!project) {
     return NextResponse.json({ error: "Job not found." }, { status: 404 });
   }
 
   let workerNodeId = job.worker_node_id as string | null;
   if (!workerNodeId) {
     const admin = createAdminClient();
-    const { data: reservation, error: reservationError } = await admin
+    let reservationQuery = admin
       .from("studio_usage_reservations")
       .select("worker_node_id, state")
-      .eq("job_id", job.id)
-      .eq("user_id", user.id)
-      .maybeSingle();
+      .eq("job_id", job.id);
+    if (project.isOwner) reservationQuery = reservationQuery.eq("user_id", user.id);
+    const { data: reservation, error: reservationError } = await reservationQuery.maybeSingle();
 
     if (reservationError) {
       console.error("Could not recover Studio worker reference from usage ledger:", reservationError);
@@ -95,7 +91,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
       : state === "PENDING" ? "Waiting in Ava2lon Studio queue" : "Processing in Ava2lon Studio";
 
     let artifactPath = job.artifact_path as string | null;
-    if (status === "completed" && !artifactPath) {
+    if (status === "completed" && !artifactPath && project.isOwner) {
       try {
         const artifact = await downloadStudioJob(workerNodeId);
         const bytes = await artifact.arrayBuffer();
@@ -126,7 +122,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
 
     // Persist terminal job state first. If settlement fails, the reservation
     // remains RESERVED and the scheduled reconciler can safely retry it.
-    if (status === "completed" || status === "failed") {
+    if ((status === "completed" || status === "failed") && project.isOwner) {
       const admin = createAdminClient();
       const { error: settlementError } = await admin.rpc("settle_clipforge_job_quota", {
         p_user_id: user.id,

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAccessibleProject } from "@/lib/workspaces/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStudioJob, submitAutoClipJob } from "@/services/ava2lon-studio";
 
@@ -86,14 +87,29 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "projectId is required." }, { status: 400 });
   }
 
-  const { data: project, error: projectError } = await supabase
+  const { data: ownedProject } = await supabase
     .from("projects")
     .select("id, team_id, storage_path")
     .eq("id", projectId)
     .eq("user_id", user.id)
-    .single();
+    .maybeSingle();
 
-  if (projectError || !project) {
+  let project = ownedProject;
+  if (!project) {
+    // Shared workspace projects: an editor of the project's workspace may
+    // submit jobs; quota is still reserved against the submitting user.
+    const access = await fetchAccessibleProject(supabase, projectId, user.id, "editor");
+    if (access) {
+      const { data: sharedProject } = await supabase
+        .from("projects")
+        .select("id, team_id, storage_path")
+        .eq("id", projectId)
+        .maybeSingle();
+      project = sharedProject;
+    }
+  }
+
+  if (!project) {
     return NextResponse.json({ error: "Project not found or access denied." }, { status: 404 });
   }
 
