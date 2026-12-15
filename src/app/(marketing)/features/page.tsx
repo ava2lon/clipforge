@@ -66,11 +66,11 @@ export default function FeaturesPage() {
         
         {/* Feature Map Systemic Header */}
         <div className="flex flex-col gap-3 max-w-3xl border-b border-neutral-900 pb-10">
-          <div className="flex items-center gap-2 text-emerald-400 font-mono text-xs font-bold uppercase tracking-widest">
+          <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold uppercase tracking-widest">
             <Activity className="h-4 w-4" />
             <span>Operational Architecture Map</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black uppercase font-mono tracking-tight text-neutral-100">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             ClipForge Feature Matrix
           </h1>
           <p className="text-sm sm:text-base font-medium text-neutral-400 leading-relaxed">
@@ -100,7 +100,7 @@ export default function FeaturesPage() {
                     </span>
                   </div>
 
-                  <CardTitle className="text-sm font-bold font-mono uppercase tracking-tight text-neutral-200 leading-snug">
+                  <CardTitle className="text-sm font-semibold tracking-tight text-neutral-200 leading-snug">
                     {feature.title}
                   </CardTitle>
                 </CardHeader>
@@ -111,7 +111,7 @@ export default function FeaturesPage() {
                   </CardDescription>
 
                   <div className="border-t border-neutral-900/60 pt-3 flex items-center justify-between">
-                    <span className="text-[10px] font-mono text-neutral-500 font-bold uppercase tracking-wider">
+                    <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
                       Target Environment:
                     </span>
                     <Badge variant="outline" className={`text-[9px] font-mono font-bold tracking-wider rounded px-1.5 py-0.5 ${environmentColorMap[feature.runtimeEnvironment]}`}>

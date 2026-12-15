@@ -39,12 +39,12 @@ export default async function EditorPage({ params }: EditorPageProps) {
           <div className="p-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             <Film className="h-3.5 w-3.5" />
           </div>
-          <h2 className="text-base font-black uppercase font-mono tracking-tight text-neutral-100">
-            Linear Clip Canvas
+          <h2 className="text-base font-semibold tracking-tight text-foreground">
+            Studio Editor
           </h2>
         </div>
-        <p className="text-[11px] font-medium text-neutral-400">
-          Node Token Reference: <span className="font-mono text-neutral-300 font-bold">{id}</span>
+        <p className="text-xs text-muted-foreground">
+          Clip reference: <span className="font-mono text-foreground">{id}</span>
         </p>
       </div>
 

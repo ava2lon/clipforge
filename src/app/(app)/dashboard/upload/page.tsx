@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 import { UploadWorkflow } from "@/features/upload/upload-workflow";
-import { Loader2, UploadCloud } from "lucide-react";
+import { PageHeader } from "@/components/app/page-header";
+import { Loader2 } from "lucide-react";
 
 export const metadata = {
-  title: "Video Ingestion Pipeline | Mercā Video Engine",
-  description: "Initialize high-throughput multi-part video uploads, allocate worker rendering frames, and configure automated clipping agents.",
+  title: "Upload video | ClipForge",
+  description: "Upload a source video or add a supported public URL and ClipForge will process it in the background.",
 };
 
 // Hardware-accelerated skeleton boundary loader to preserve dashboard shell layout parity
@@ -37,20 +38,10 @@ function IngestionPipelineSkeleton() {
 export default function UploadPage() {
   return (
     <div className="space-y-6">
-      {/* Contextual Header Metadata Group for Mobile / Fallback Viewports */}
-      <div className="flex flex-col gap-1 px-1 lg:hidden">
-        <div className="flex items-center gap-2">
-          <div className="p-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-            <UploadCloud className="h-3.5 w-3.5" />
-          </div>
-          <h2 className="text-base font-black uppercase font-mono tracking-tight text-neutral-100">
-            Ingestion Gateway
-          </h2>
-        </div>
-        <p className="text-[11px] font-medium text-neutral-400">
-          Stream raw source assets directly into active AI processing workers.
-        </p>
-      </div>
+      <PageHeader
+        title="Upload video"
+        description="Upload a source video or add a supported public URL. Transcription, scene analysis and clip discovery run in the background."
+      />
 
       {/* Suspense Block sandboxing deep hydration gaps during stream configuration cycles */}
       <Suspense fallback={<IngestionPipelineSkeleton />}>

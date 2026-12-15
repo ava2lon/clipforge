@@ -37,11 +37,11 @@ export default async function PricingPage() {
         
         {/* Strategy Price Header Group */}
         <div className="flex flex-col items-center text-center gap-3 max-w-3xl mx-auto border-b border-neutral-900 pb-12">
-          <div className="flex items-center gap-2 text-emerald-400 font-mono text-xs font-bold uppercase tracking-widest">
+          <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold uppercase tracking-widest">
             <Zap className="h-4 w-4" />
             <span>On-Demand Resource Scaling</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black uppercase font-mono tracking-tight text-neutral-100">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             Plans for every clipping workload
           </h1>
           <p className="text-sm sm:text-base font-medium text-neutral-400 leading-relaxed">
@@ -68,14 +68,14 @@ export default async function PricingPage() {
               {/* Highlight Ribbon Tag for Conversion Maximization */}
               {tier.isPopular && (
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2">
-                  <Badge className="bg-emerald-500 text-neutral-950 font-mono font-black text-[9px] uppercase tracking-widest px-2.5 py-0.5 rounded shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 border-none">
+                  <Badge className="bg-emerald-500 text-neutral-950 font-semibold text-[11px] uppercase tracking-wider px-2.5 py-0.5 rounded shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 border-none">
                     Recommended Target
                   </Badge>
                 </div>
               )}
 
               <CardHeader className="p-6 pb-4 space-y-1.5">
-                <span className="text-xs font-black uppercase font-mono text-neutral-400 tracking-wider">
+                <span className="text-xs font-semibold text-muted-foreground tracking-wide">
                   {tier.name}
                 </span>
                 <div className="flex items-baseline gap-1 pt-1">
@@ -84,7 +84,7 @@ export default async function PricingPage() {
                     <span className="text-neutral-500 text-xs font-mono">/ mo</span>
                   )}
                 </div>
-                <CardDescription className="text-[11px] font-mono font-bold text-neutral-500 uppercase tracking-tight pt-1">
+                <CardDescription className="text-[11px] font-medium text-muted-foreground pt-1">
                   {tier.limitLabel}
                 </CardDescription>
               </CardHeader>
@@ -124,7 +124,7 @@ export default async function PricingPage() {
               <HelpCircle className="h-4 w-4" />
             </div>
             <div className="flex flex-col text-left">
-              <span className="text-xs font-bold text-neutral-200 font-mono uppercase">Need dedicated transcode setups?</span>
+              <span className="text-xs font-semibold text-foreground uppercase">Need dedicated transcode setups?</span>
               <span className="text-[11px] text-neutral-500 font-medium">We support customized on-prem cluster routing configurations and self-hosted worker node synchronization layers.</span>
             </div>
           </div>

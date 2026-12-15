@@ -58,15 +58,33 @@
     scroll-behavior: smooth;
   }
 
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--color-ring) 70%, transparent);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklab, var(--color-border) 80%, transparent);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
   body {
     min-height: 100vh;
     color: var(--color-foreground);
     background-color: var(--color-background);
     /* High-contrast background cluster mesh optimized for ClipForge dark UI layouts */
     background-image:
-      radial-gradient(circle at 18% 12%, oklch(0.78 0.14 175 / 0.12), transparent 34%),
-      radial-gradient(circle at 86% 18%, oklch(0.67 0.18 32 / 0.08), transparent 28%),
-      linear-gradient(135deg, oklch(0.08 0.01 250) 0%, oklch(0.11 0.01 250) 48%, oklch(0.08 0.01 250) 100%);
+      radial-gradient(circle at 18% 0%, oklch(0.78 0.14 175 / 0.07), transparent 38%),
+      linear-gradient(180deg, oklch(0.10 0.012 250) 0%, oklch(0.09 0.011 250) 100%);
     background-attachment: fixed;
   }
 }

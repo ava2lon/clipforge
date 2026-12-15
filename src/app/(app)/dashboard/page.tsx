@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 import { DashboardOverview } from "@/features/dashboard/dashboard-overview";
-import { Loader2, LayoutDashboard } from "lucide-react";
+import { PageHeader } from "@/components/app/page-header";
+import { Loader2 } from "lucide-react";
 
 export const metadata = {
-  title: "Dashboard Overview | Mercā Video Engine",
-  description: "Monitor cluster ingestion, active asset transcode jobs, and multi-agent viral content clipping pipelines.",
+  title: "Overview | ClipForge",
+  description: "Track your projects, processing jobs and generated clips in one place.",
 };
 
 // Hardware-accelerated shell skeleton to stabilize page loading paint cycles
@@ -36,20 +37,10 @@ function DashboardSkeleton() {
 export default function DashboardPage() {
   return (
     <div className="space-y-6">
-      {/* Contextual Header Metadata Group for Mobile / Fallback Viewports */}
-      <div className="flex flex-col gap-1 px-1">
-        <div className="flex items-center gap-2">
-          <div className="p-1 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 lg:hidden">
-            <LayoutDashboard className="h-3.5 w-3.5" />
-          </div>
-          <h2 className="text-xl font-black uppercase font-mono tracking-tight text-neutral-100">
-            Workspace Console
-          </h2>
-        </div>
-        <p className="text-xs font-medium text-neutral-400">
-          Orchestrate ingestion tasks, review active background processing worker nodes, and dispatch master clip arrays.
-        </p>
-      </div>
+      <PageHeader
+        title="Overview"
+        description="Track your projects, active processing jobs and generated clips."
+      />
 
       {/* Suspense Boundary to Encapsulate Core Hydration Jitter */}
       <Suspense fallback={<DashboardSkeleton />}>
