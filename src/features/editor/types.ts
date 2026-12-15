@@ -154,6 +154,11 @@ export type ClipEditDraft = {
   musicFadeInSeconds?: number;
   musicFadeOutSeconds?: number;
   generatedPlacements?: GeneratedPlacement[] | null;
+  // Phase 15 localization fields; undefined preserves legacy behaviour.
+  subtitleLanguage?: string;
+  dubbingEnabled?: boolean;
+  dubbingVoice?: string;
+  dubbingLanguage?: string;
 };
 
 export type GeneratedPlacement = {
@@ -243,6 +248,10 @@ export type ClipEditPayload = {
   music_fade_in_seconds?: number;
   music_fade_out_seconds?: number;
   generated_placements?: GeneratedPlacement[] | null;
+  subtitle_language?: string;
+  dubbing_enabled?: boolean;
+  dubbing_voice?: string;
+  dubbing_language?: string;
 };
 
 export type EditState = {

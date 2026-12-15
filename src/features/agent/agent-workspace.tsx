@@ -21,6 +21,7 @@ import {
   type AgentStrategyView,
   type AgentWorkflowView,
 } from "./agent-config";
+import { LOCALIZATION_LANGUAGES, UNAVAILABLE_LOCALIZATION, type LocalizationCapabilities } from "@/lib/localization/policy";
 
 type CompletedJob = {
   id: string;
@@ -67,6 +68,9 @@ interface CreateForm {
   render: boolean;
   budgetMetadata: string;
   budgetRenders: string;
+  transcriptionLanguage: string;
+  targetLanguages: string[];
+  dubbing: boolean;
 }
 
 const INITIAL_FORM: CreateForm = {
@@ -89,6 +93,9 @@ const INITIAL_FORM: CreateForm = {
   render: true,
   budgetMetadata: "",
   budgetRenders: "",
+  transcriptionLanguage: "",
+  targetLanguages: [],
+  dubbing: false,
 };
 
 export function AgentWorkspace() {
@@ -107,6 +114,20 @@ export function AgentWorkspace() {
   const [strategyJobId, setStrategyJobId] = useState("");
 
   const [form, setForm] = useState<CreateForm>(INITIAL_FORM);
+  const [locCaps, setLocCaps] = useState<LocalizationCapabilities>(UNAVAILABLE_LOCALIZATION);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/studio/localization/capabilities", { cache: "no-store" });
+        if (!res.ok) return;
+        const body = await res.json().catch(() => null);
+        if (!cancelled && body && typeof body === "object") setLocCaps(body as LocalizationCapabilities);
+      } catch { /* localization controls stay disabled with reasons */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  const ttsAvailable = locCaps.tts.status === "available";
   const [memForm, setMemForm] = useState<Record<string, string>>({});
   const [approvalChecks, setApprovalChecks] = useState<Record<string, boolean>>({});
   const [queued, setQueued] = useState<Record<string, string>>({});
@@ -257,6 +278,9 @@ export function AgentWorkspace() {
       if (typeof tpl.config.approval_policy === "string") next.approvalPolicy = tpl.config.approval_policy;
       if (typeof tpl.config.generate_metadata === "boolean") next.generateMetadata = tpl.config.generate_metadata;
       if (typeof tpl.config.render === "boolean") next.render = tpl.config.render;
+      if (typeof tpl.config.transcription_language === "string") next.transcriptionLanguage = tpl.config.transcription_language;
+      if (Array.isArray(tpl.config.target_languages)) next.targetLanguages = tpl.config.target_languages.filter((v): v is string => typeof v === "string").slice(0, 3);
+      if (typeof tpl.config.dubbing === "boolean") next.dubbing = tpl.config.dubbing;
       return next;
     });
     setMessageScoped(`Template "${tpl.label}" applied to the form. Adjust the source job, then create the workflow.`);
@@ -286,6 +310,9 @@ export function AgentWorkspace() {
         publishAuthorized: form.publishAuthorized,
         generateMetadata: form.generateMetadata,
         render: form.render,
+        transcriptionLanguage: form.transcriptionLanguage || undefined,
+        targetLanguages: form.targetLanguages,
+        dubbing: form.dubbing,
         budget: { maxMetadataCalls: budgetNum(form.budgetMetadata), maxRenders: budgetNum(form.budgetRenders) },
       });
       const created = await agentFetch("/api/studio/agent/workflows", { method: "POST", body: JSON.stringify(body) });
@@ -469,6 +496,32 @@ export function AgentWorkspace() {
                 <option value="">Apply a template…</option>
                 {templates.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
               </select>
+            </label>
+            <label htmlFor="agent-source-lang" className="text-sm text-neutral-300">Source language (optional)
+              <select id="agent-source-lang" className={SELECT_CLASS} value={form.transcriptionLanguage} onChange={(e) => setForm({ ...form, transcriptionLanguage: e.target.value })}>
+                <option value="">Auto-detect (WhisperX)</option>
+                {LOCALIZATION_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name} ({l.native_name})</option>)}
+              </select>
+              <span className="mt-1 block text-xs text-neutral-500">Applied when the workflow ingests a media URL; existing jobs keep their transcribed language.</span>
+            </label>
+            <fieldset className="text-sm text-neutral-300">
+              <legend>Localized captions to generate (maximum 3)</legend>
+              <span className="mt-1 flex flex-wrap gap-2">
+                {LOCALIZATION_LANGUAGES.map((l) => {
+                  const checked = form.targetLanguages.includes(l.code);
+                  return (
+                    <label key={l.code} className="flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-200">
+                      <input type="checkbox" checked={checked} disabled={!checked && form.targetLanguages.length >= 3} onChange={(e) => setForm({ ...form, targetLanguages: e.target.checked ? [...form.targetLanguages, l.code] : form.targetLanguages.filter((c) => c !== l.code) })} className="accent-emerald-500 disabled:opacity-60" />
+                      {l.name}
+                    </label>
+                  );
+                })}
+              </span>
+              <span className="mt-1 block text-xs text-neutral-500">{locCaps.translation.status === "available" ? "Translation is available on this server; localized tracks are used for edit settings." : `Translation unavailable — ${locCaps.translation.reason ?? "not configured"}. Original captions are still used.`}</span>
+            </fieldset>
+            <label htmlFor="agent-dubbing" className="flex items-start gap-2 text-sm text-neutral-300">
+              <input id="agent-dubbing" type="checkbox" className="mt-1 accent-emerald-500 disabled:opacity-60" checked={form.dubbing} disabled={!ttsAvailable} onChange={(e) => setForm({ ...form, dubbing: e.target.checked })} />
+              <span>Generate dubbed audio at render (stock TTS voices){ttsAvailable ? "" : ` — unavailable: ${locCaps.tts.reason ?? "not installed"}`}</span>
             </label>
             <label htmlFor="agent-editing" className="text-sm text-neutral-300">Editing style preset
               <select id="agent-editing" className={SELECT_CLASS} value={form.editingPreset} onChange={(e) => setForm({ ...form, editingPreset: e.target.value })}>

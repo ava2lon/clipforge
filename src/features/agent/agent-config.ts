@@ -1,5 +1,6 @@
 import { EDITING_PRESETS } from "../editor/editing-presets";
 import { EXPORT_PRESETS } from "../editor/export-presets";
+import { validateTargetLanguages, validateTranscriptionLanguage } from "@/lib/localization/policy";
 
 /**
  * Pure helpers for the Content Agent workspace (Phase 8).
@@ -43,6 +44,9 @@ export interface AgentCreateInput {
   publishScheduledAtLocal?: string;
   publishTimezone?: string;
   publishAuthorized: boolean;
+  transcriptionLanguage?: string | null;
+  targetLanguages?: string[];
+  dubbing?: boolean;
   generateMetadata?: boolean;
   render?: boolean;
   budget?: { maxMetadataCalls?: number | null; maxRenders?: number | null };
@@ -114,6 +118,9 @@ export function buildAgentWorkflowCreate(input: AgentCreateInput): AgentWorkflow
     };
   }
 
+  const transcriptionLanguage = validateTranscriptionLanguage(input.transcriptionLanguage);
+  const targetLanguages = validateTargetLanguages(input.targetLanguages);
+  if (input.dubbing !== undefined && typeof input.dubbing !== "boolean") throw new Error("Dubbing must be true or false.");
   const maxMetadataCalls = budgetValue(input.budget?.maxMetadataCalls, "Metadata call budget");
   const maxRenders = budgetValue(input.budget?.maxRenders, "Render budget");
 
@@ -138,6 +145,9 @@ export function buildAgentWorkflowCreate(input: AgentCreateInput): AgentWorkflow
   if (input.tone) config.tone = input.tone;
   if (editingPreset) config.editing_preset = editingPreset;
   if (exportPreset) config.export_preset = exportPreset;
+  if (transcriptionLanguage) config.transcription_language = transcriptionLanguage;
+  if (targetLanguages.length) config.target_languages = targetLanguages;
+  if (input.dubbing) config.dubbing = true;
   if (publish) config.publish = publish;
   if (maxMetadataCalls !== undefined || maxRenders !== undefined) {
     config.budget = {

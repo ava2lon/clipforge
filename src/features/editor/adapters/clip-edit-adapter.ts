@@ -401,6 +401,10 @@ export function phase2FieldsFromPayload(settings: ClipEditPayload): Partial<Clip
   if (settings.music_fade_in_seconds != null) fields.musicFadeInSeconds = settings.music_fade_in_seconds;
   if (settings.music_fade_out_seconds != null) fields.musicFadeOutSeconds = settings.music_fade_out_seconds;
   if (settings.generated_placements != null) fields.generatedPlacements = settings.generated_placements;
+  if (settings.subtitle_language != null) fields.subtitleLanguage = settings.subtitle_language;
+  if (settings.dubbing_enabled != null) fields.dubbingEnabled = settings.dubbing_enabled;
+  if (settings.dubbing_voice != null) fields.dubbingVoice = settings.dubbing_voice;
+  if (settings.dubbing_language != null) fields.dubbingLanguage = settings.dubbing_language;
   return fields;
 }
 
@@ -425,7 +429,7 @@ export function toClipEditPayload(draft: ClipEditDraft, clipDuration: number, ex
     if (!finite(caption.start) || !finite(caption.end) || caption.start < 0 || caption.end <= caption.start || caption.end > clipDuration + 0.05) {
       throw new Error("Every caption must have a valid time range within the clip.");
     }
-    return { start: caption.start, end: caption.end, text: caption.text.trim().slice(0, 100) };
+    return { start: caption.start, end: caption.end, text: caption.text.trim().slice(0, 300) };
   }).filter((caption) => caption.text.length > 0);
 
   const phase2Errors = validateClipEditDraft(draft, clipDuration)
@@ -485,6 +489,10 @@ export function toClipEditPayload(draft: ClipEditDraft, clipDuration: number, ex
     ...(draft.musicFadeInSeconds != null ? { music_fade_in_seconds: draft.musicFadeInSeconds } : {}),
     ...(draft.musicFadeOutSeconds != null ? { music_fade_out_seconds: draft.musicFadeOutSeconds } : {}),
     ...(draft.generatedPlacements !== undefined ? { generated_placements: draft.generatedPlacements } : {}),
+    ...(draft.subtitleLanguage ? { subtitle_language: draft.subtitleLanguage } : {}),
+    ...(draft.dubbingEnabled !== undefined ? { dubbing_enabled: draft.dubbingEnabled } : {}),
+    ...(draft.dubbingVoice ? { dubbing_voice: draft.dubbingVoice } : {}),
+    ...(draft.dubbingLanguage ? { dubbing_language: draft.dubbingLanguage } : {}),
     ...(exportPreset ? { export_preset: exportPreset } : {}),
   };
 }

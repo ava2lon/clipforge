@@ -244,17 +244,71 @@ export function submitAutoClipJob(
 ): Promise<StudioJobSubmission> {
   return studioRequest<StudioJobSubmission>("/clips", {
     method: "POST",
-    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio, caption_style: captionStyle, caption_position: captionPosition, audio_cleanup: audioCleanup, transition, transition_duration: transitionDuration, broll_assets: brollAssets, max_source_duration_seconds: maxSourceDurationSeconds, quota_managed: true, client_job_id: clientJobId, ...(selection?.targetDurationSeconds !== undefined ? { target_duration_seconds: selection.targetDurationSeconds } : {}), ...(selection?.minClipSeconds !== undefined ? { min_clip_seconds: selection.minClipSeconds } : {}), ...(selection?.maxClipSeconds !== undefined ? { max_clip_seconds: selection.maxClipSeconds } : {}), ...(selection?.maxClips !== undefined ? { max_clips: selection.maxClips } : {}), ...(selection?.audience ? { audience: selection.audience } : {}), ...(selection?.tone ? { tone: selection.tone } : {}) }),
+    body: JSON.stringify({ media: mediaUrl, clip_prompt: clipPrompt || undefined, aspect_ratio: aspectRatio, caption_style: captionStyle, caption_position: captionPosition, audio_cleanup: audioCleanup, transition, transition_duration: transitionDuration, broll_assets: brollAssets, max_source_duration_seconds: maxSourceDurationSeconds, quota_managed: true, client_job_id: clientJobId, ...(selection?.targetDurationSeconds !== undefined ? { target_duration_seconds: selection.targetDurationSeconds } : {}), ...(selection?.minClipSeconds !== undefined ? { min_clip_seconds: selection.minClipSeconds } : {}), ...(selection?.maxClipSeconds !== undefined ? { max_clip_seconds: selection.maxClipSeconds } : {}), ...(selection?.maxClips !== undefined ? { max_clips: selection.maxClips } : {}), ...(selection?.audience ? { audience: selection.audience } : {}), ...(selection?.tone ? { tone: selection.tone } : {}), ...(selection?.transcriptionLanguage ? { transcription_language: selection.transcriptionLanguage } : {}), ...(selection?.targetLanguages?.length ? { target_languages: selection.targetLanguages } : {}) }),
   });
 }
 
 export interface StudioClipSelection {
+  transcriptionLanguage?: string;
+  targetLanguages?: string[];
   targetDurationSeconds?: number;
   minClipSeconds?: number;
   maxClipSeconds?: number;
   maxClips?: number;
   audience?: "entrepreneurs" | "business_professionals" | "students" | "creators" | "technology" | "entertainment";
   tone?: "informative" | "entertaining" | "motivational" | "neutral";
+}
+
+export interface StudioTranslationResult {
+  translations: string[];
+  source_language: string;
+  target_language: string;
+  provider: string | null;
+  model: string | null;
+  cached: boolean;
+  same_language: boolean;
+}
+
+export function translateStudioTexts(
+  texts: string[],
+  sourceLanguage: string,
+  targetLanguage: string,
+  glossary?: Record<string, string>,
+): Promise<StudioTranslationResult> {
+  return studioRequest<StudioTranslationResult>("/localization/translate", {
+    method: "POST",
+    body: JSON.stringify({
+      texts, source_language: sourceLanguage, target_language: targetLanguage,
+      ...(glossary && Object.keys(glossary).length ? { glossary } : {}),
+    }),
+  });
+}
+
+export function getStudioLocalizationCapabilities() {
+  return studioRequest<Record<string, unknown>>("/localization/capabilities", { method: "GET" });
+}
+
+/** POST TTS and return audio bytes; surfaces the backend detail message on failure. */
+export async function synthesizeStudioSpeech(text: string, language: string, voice?: string): Promise<ArrayBuffer> {
+  const { baseUrl, apiKey } = studioConfig();
+  const response = await fetch(`${baseUrl}/localization/tts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "audio/mpeg", "X-API-Key": apiKey },
+    body: JSON.stringify({ text, language, ...(voice ? { voice } : {}) }),
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!response.ok) {
+    let detail = `Speech synthesis failed (HTTP ${response.status}).`;
+    try {
+      const body = await response.json() as { detail?: string };
+      if (body?.detail) detail = body.detail;
+    } catch { /* non-JSON error body */ }
+    const error = new Error(detail) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
+  }
+  return response.arrayBuffer();
 }
 
 export interface StudioScoreFactorDetail {

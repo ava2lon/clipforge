@@ -15,6 +15,7 @@ import { SourceUploadStatus } from "@/features/upload/source-upload-status";
 import { useProjects } from "@/features/projects/use-projects";
 import { createStorageTimeoutFetch } from "@/lib/supabase/storage-timeout-fetch";
 import { shouldRetryUploadFinalize } from "@/lib/upload-storage-path";
+import { LOCALIZATION_LANGUAGES } from "@/lib/localization/policy";
 
 type JobState = "idle" | "uploading" | "queued" | "processing" | "completed" | "failed";
 
@@ -135,6 +136,8 @@ export function UploadWorkflow() {
   const [maxClips, setMaxClips] = useState("");
   const [audience, setAudience] = useState("");
   const [tone, setTone] = useState("");
+  const [transcriptionLanguage, setTranscriptionLanguage] = useState("");
+  const [targetLanguages, setTargetLanguages] = useState<string[]>([]);
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "1:1" | "16:9">("9:16");
   const [captionStyle, setCaptionStyle] = useState<"karaoke" | "bold" | "minimal">("karaoke");
   const [captionPosition, setCaptionPosition] = useState<"top" | "center" | "bottom">("bottom");
@@ -449,7 +452,7 @@ export function UploadWorkflow() {
       try {
         const uploadedBrollAssets = await uploadBrollAssets();
         const clientJobId = crypto.randomUUID();
-        const requestBody = { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(brollLicense.trim() ? { brollLicense: brollLicense.trim() } : {}), ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}), ...(audience ? { audience } : {}), ...(tone ? { tone } : {}) };
+        const requestBody = { projectId: projectId.trim(), mediaUrl: sourceUrl.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(brollLicense.trim() ? { brollLicense: brollLicense.trim() } : {}), ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}), ...(audience ? { audience } : {}), ...(tone ? { tone } : {}), ...(transcriptionLanguage ? { transcriptionLanguage } : {}), ...(targetLanguages.length ? { targetLanguages } : {}) };
         window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
         window.sessionStorage.setItem(LAST_JOB_REQUEST_KEY, JSON.stringify(requestBody));
         setJobId(clientJobId);
@@ -523,7 +526,7 @@ export function UploadWorkflow() {
       setJob({ status: "queued", progress: 0, stage: "Submitting to Ava2lon Studio" });
       const uploadedBrollAssets = await uploadBrollAssets();
       const clientJobId = crypto.randomUUID();
-      const requestBody = { projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(brollLicense.trim() ? { brollLicense: brollLicense.trim() } : {}), ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}), ...(audience ? { audience } : {}), ...(tone ? { tone } : {}) };
+      const requestBody = { projectId: projectId.trim(), clipPrompt: clipPrompt.trim() || undefined, aspectRatio, captionStyle, captionPosition, audioCleanup, transition, transitionDuration: Number(transitionDuration), brollAssets: uploadedBrollAssets, ...(brollLicense.trim() ? { brollLicense: brollLicense.trim() } : {}), ...(targetDurationSeconds ? { targetDurationSeconds: Number(targetDurationSeconds) } : {}), ...(maxClips ? { maxClips: Number(maxClips) } : {}), ...(audience ? { audience } : {}), ...(tone ? { tone } : {}), ...(transcriptionLanguage ? { transcriptionLanguage } : {}), ...(targetLanguages.length ? { targetLanguages } : {}) };
       window.sessionStorage.setItem(LAST_JOB_SESSION_KEY, clientJobId);
       window.sessionStorage.setItem(LAST_JOB_REQUEST_KEY, JSON.stringify(requestBody));
       setJobId(clientJobId);
@@ -695,6 +698,32 @@ export function UploadWorkflow() {
                 <option value="neutral">Neutral</option>
               </select>
             </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="clipforge-transcription-language">Source language (optional)</Label>
+              <select id="clipforge-transcription-language" value={transcriptionLanguage} onChange={(event) => setTranscriptionLanguage(event.target.value)} disabled={busy} className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60">
+                <option value="">Auto-detect (WhisperX)</option>
+                {LOCALIZATION_LANGUAGES.map((l) => (<option key={l.code} value={l.code}>{l.name} ({l.native_name})</option>))}
+              </select>
+              <p className="text-xs text-neutral-500">Mixed-language audio uses the dominant detected language.</p>
+            </div>
+            <fieldset className="space-y-2">
+              <legend className="text-sm text-neutral-300">Pre-generate localized captions (maximum 3)</legend>
+              <div className="flex flex-wrap gap-2">
+                {LOCALIZATION_LANGUAGES.map((l) => {
+                  const checked = targetLanguages.includes(l.code);
+                  return (
+                    <label key={l.code} className="flex items-center gap-1.5 rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-200">
+                      <input type="checkbox" checked={checked} disabled={busy || (!checked && targetLanguages.length >= 3)} onChange={(event) => setTargetLanguages((prev) => event.target.checked ? [...prev, l.code] : prev.filter((c) => c !== l.code))} className="accent-emerald-500 disabled:opacity-60" />
+                      {l.name}
+                    </label>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-neutral-500">Requires the server LLM translation provider; failures are recorded per clip without blocking the original captions.</p>
+            </fieldset>
           </div>
 
           <div className="space-y-2">

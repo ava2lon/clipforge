@@ -4,6 +4,7 @@ import { fetchAccessibleProject } from "@/lib/workspaces/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStudioJob, submitAutoClipJob } from "@/services/ava2lon-studio";
 import { assertCanSubmitJob, BillingError } from "@/lib/billing/service";
+import { validateTargetLanguages, validateTranscriptionLanguage } from "@/lib/localization/policy";
 
 export const runtime = "nodejs";
 
@@ -18,7 +19,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { clientJobId?: string; projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }>; brollLicense?: string; targetDurationSeconds?: number; minClipSeconds?: number; maxClipSeconds?: number; maxClips?: number; audience?: string; tone?: string };
+  let body: { clientJobId?: string; projectId?: string; mediaUrl?: string; clipPrompt?: string; aspectRatio?: string; captionStyle?: string; captionPosition?: string; audioCleanup?: boolean; transition?: string; transitionDuration?: number; brollAssets?: Array<{ storagePath?: string; keywords?: string[] }>; brollLicense?: string; targetDurationSeconds?: number; minClipSeconds?: number; maxClipSeconds?: number; maxClips?: number; audience?: string; tone?: string; transcriptionLanguage?: string; targetLanguages?: string[] };
   try {
     body = await request.json();
   } catch {
@@ -80,6 +81,19 @@ export async function POST(request: NextRequest) {
   }
   if (body.audience !== undefined && !["entrepreneurs", "business_professionals", "students", "creators", "technology", "entertainment"].includes(body.audience)) {
     return NextResponse.json({ error: "audience must be a supported target audience." }, { status: 400 });
+  }
+  // Phase 15 localization options (validated here; backend re-validates).
+  let transcriptionLanguage: string | undefined;
+  if (body.transcriptionLanguage !== undefined) {
+    if (typeof body.transcriptionLanguage !== "string") return NextResponse.json({ error: "transcriptionLanguage must be a string." }, { status: 400 });
+    try { transcriptionLanguage = validateTranscriptionLanguage(body.transcriptionLanguage) ?? undefined; }
+    catch { return NextResponse.json({ error: "Unsupported transcriptionLanguage." }, { status: 400 }); }
+  }
+  let targetLanguages: string[] | undefined;
+  if (body.targetLanguages !== undefined) {
+    try { targetLanguages = validateTargetLanguages(body.targetLanguages); }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Unsupported targetLanguages." }, { status: 400 }); }
+    if (!targetLanguages.length) targetLanguages = undefined;
   }
   if (body.tone !== undefined && !["informative", "entertaining", "motivational", "neutral"].includes(body.tone)) {
     return NextResponse.json({ error: "tone must be informative, entertaining, motivational, or neutral." }, { status: 400 });
@@ -333,7 +347,7 @@ export async function POST(request: NextRequest) {
   let acceptedStudioJobId: string | null = null;
   try {
     const maxSourceDurationSeconds = reservedMinutes > 0 ? reservedMinutes * 60 : undefined;
-    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds, expectedStudioJobId, { targetDurationSeconds: body.targetDurationSeconds, minClipSeconds: body.minClipSeconds, maxClipSeconds: body.maxClipSeconds, maxClips: body.maxClips, audience: body.audience as "entrepreneurs" | "business_professionals" | "students" | "creators" | "technology" | "entertainment" | undefined, tone: body.tone as "informative" | "entertaining" | "motivational" | "neutral" | undefined });
+    const studioJob = await submitAutoClipJob(sourceUrl!, clipPrompt, aspectRatio, captionStyle as "karaoke" | "bold" | "minimal", captionPosition as "top" | "center" | "bottom", audioCleanup, transition as "none" | "fade", transitionDuration, brollAssetsForStudio, maxSourceDurationSeconds, expectedStudioJobId, { targetDurationSeconds: body.targetDurationSeconds, minClipSeconds: body.minClipSeconds, maxClipSeconds: body.maxClipSeconds, maxClips: body.maxClips, audience: body.audience as "entrepreneurs" | "business_professionals" | "students" | "creators" | "technology" | "entertainment" | undefined, tone: body.tone as "informative" | "entertaining" | "motivational" | "neutral" | undefined, transcriptionLanguage, targetLanguages });
     studioAccepted = true;
     acceptedStudioJobId = studioJob.job_id;
 

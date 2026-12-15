@@ -3,6 +3,8 @@
  * Mirrors backend `renderer/marketplace.py`; keep in sync.
  * Payloads are validated JSON data only — never executable code.
  */
+import { LOCALIZATION_LANGUAGES, normalizeLanguageCode } from "@/lib/localization/policy";
+
 export const MARKETPLACE_APP_VERSION = "1.14.0";
 
 export const MARKETPLACE_EVENTS = [
@@ -199,7 +201,7 @@ export function validateResourcePayload(category: string, raw: unknown): Payload
       break;
     }
     case "agent_workflow": {
-      checkKeys(payload, ["approval_policy", "generate_metadata", "render", "prepare_publish", "target_count", "audience", "tone", "editing_preset", "export_preset", "aspect_ratio", "caption_style", "caption_position", "prompt"], errors);
+      checkKeys(payload, ["approval_policy", "generate_metadata", "render", "prepare_publish", "target_count", "audience", "tone", "editing_preset", "export_preset", "aspect_ratio", "caption_style", "caption_position", "prompt", "transcription_language", "target_languages", "dubbing"], errors);
       enumField(payload, "approval_policy", APPROVAL_POLICIES, errors);
       boolField(payload, "generate_metadata", errors);
       boolField(payload, "render", errors);
@@ -213,6 +215,14 @@ export function validateResourcePayload(category: string, raw: unknown): Payload
       enumField(payload, "caption_style", CAPTION_STYLES, errors);
       enumField(payload, "caption_position", CAPTION_POSITIONS, errors);
       textField(payload, "prompt", 500, errors);
+      boolField(payload, "dubbing", errors);
+      if (payload.transcription_language !== undefined) {
+        if (payload.transcription_language !== "auto" && normalizeLanguageCode(payload.transcription_language) === null) errors.push("transcription_language must be a supported language code or auto");
+      }
+      if (payload.target_languages !== undefined) {
+        const codes = LOCALIZATION_LANGUAGES.map((l) => l.code);
+        if (!Array.isArray(payload.target_languages) || payload.target_languages.length > 3 || payload.target_languages.some((v) => { const c = normalizeLanguageCode(v); return c === null || !codes.includes(c); })) errors.push("target_languages must be at most 3 supported language codes");
+      }
       if (payload.approval_policy !== undefined && payload.approval_policy !== "manual" && payload.approval_policy !== "pre_render" && payload.approval_policy !== "pre_publish") {
         errors.push("marketplace workflows cannot use automatic publishing approval");
       }

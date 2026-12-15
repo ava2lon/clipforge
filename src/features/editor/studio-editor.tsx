@@ -15,6 +15,7 @@ import { useEditorBrandDefaults } from "@/features/brand-kit/use-editor-brand-de
 import { EXPORT_PRESETS, getExportPreset } from "./export-presets";
 import { applyMarketplacePayloadToDraft } from "@/lib/marketplace/apply";
 import { previewSummary } from "@/lib/marketplace/policy";
+import { LOCALIZATION_LANGUAGES, UNAVAILABLE_LOCALIZATION, isRtlLanguage, languageInfo, normalizeLanguageCode, type LocalizationCapabilities } from "@/lib/localization/policy";
 
 function editDraftFingerprint(draft: ClipEditDraft): string {
   return JSON.stringify({
@@ -69,7 +70,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     audioNoiseReduction: true,
     brollPlacements: null,
   });
-  const { trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition, transition, transitionDuration, brandTemplate, brandPrimaryColor, brandAccentColor, brandFontFamily, reframingMode, reframingFocusX, reframingFocusY, captionFontScale, captionTextColor, captionBackgroundColor, audioCleanup, audioLoudnessTarget, audioNoiseReduction, brollPlacements, editingPreset, zoomIntensity, calloutsEnabled, calloutText, brandIntroText, brandOutroText, brandIntroSeconds, brandOutroSeconds, removePauses, audioClarity, musicUrl, musicVolume, musicDucking, musicFadeInSeconds, musicFadeOutSeconds, generatedPlacements } = draft;
+  const { trimStart, trimEnd, captions, aspectRatio, captionStyle, captionPosition, transition, transitionDuration, brandTemplate, brandPrimaryColor, brandAccentColor, brandFontFamily, reframingMode, reframingFocusX, reframingFocusY, captionFontScale, captionTextColor, captionBackgroundColor, audioCleanup, audioLoudnessTarget, audioNoiseReduction, brollPlacements, editingPreset, zoomIntensity, calloutsEnabled, calloutText, brandIntroText, brandOutroText, brandIntroSeconds, brandOutroSeconds, removePauses, audioClarity, musicUrl, musicVolume, musicDucking, musicFadeInSeconds, musicFadeOutSeconds, generatedPlacements, subtitleLanguage, dubbingEnabled, dubbingVoice, dubbingLanguage } = draft;
   const setTrimStart = (value: SetStateAction<number>) => updateDraftField(setDraft, "trimStart", value);
   const setTrimEnd = (value: SetStateAction<number>) => updateDraftField(setDraft, "trimEnd", value);
   const setCaptions = (value: SetStateAction<StudioManifestCaption[]>) => updateDraftField(setDraft, "captions", value);
@@ -108,6 +109,10 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const setMusicFadeInSeconds = (value: ClipEditDraft["musicFadeInSeconds"]) => updateDraftField(setDraft, "musicFadeInSeconds", value);
   const setMusicFadeOutSeconds = (value: ClipEditDraft["musicFadeOutSeconds"]) => updateDraftField(setDraft, "musicFadeOutSeconds", value);
   const setGeneratedPlacements = (value: ClipEditDraft["generatedPlacements"]) => updateDraftField(setDraft, "generatedPlacements", value);
+  const setSubtitleLanguage = (value: ClipEditDraft["subtitleLanguage"]) => updateDraftField(setDraft, "subtitleLanguage", value);
+  const setDubbingEnabled = (value: ClipEditDraft["dubbingEnabled"]) => updateDraftField(setDraft, "dubbingEnabled", value);
+  const setDubbingVoice = (value: ClipEditDraft["dubbingVoice"]) => updateDraftField(setDraft, "dubbingVoice", value);
+  const setDubbingLanguage = (value: ClipEditDraft["dubbingLanguage"]) => updateDraftField(setDraft, "dubbingLanguage", value);
   const [playing, setPlaying] = useState(false);
   const [selectedCaption, setSelectedCaption] = useState(0);
   const [transcriptQuery, setTranscriptQuery] = useState("");
@@ -137,6 +142,95 @@ export function StudioEditor({ jobId }: { jobId: string }) {
   const [marketplaceInstalled, setMarketplaceInstalled] = useState<Array<{ installation_id: string; resource_id: string; name: string; category: string; version: string; workspace_id: string | null; payload: Record<string, unknown> }>>([]);
   const [marketplaceSelectedId, setMarketplaceSelectedId] = useState("");
   const [marketplaceApplied, setMarketplaceApplied] = useState<string | null>(null);
+  // Phase 15 localization state. Translated tracks are client-side drafts:
+  // the active track's captions + subtitle_language persist with the edit.
+  const [locCaps, setLocCaps] = useState<LocalizationCapabilities>(UNAVAILABLE_LOCALIZATION);
+  const [locTarget, setLocTarget] = useState("es");
+  const [locBusy, setLocBusy] = useState(false);
+  const [locMessage, setLocMessage] = useState<string | null>(null);
+  const [subtitleTracks, setSubtitleTracks] = useState<Record<string, StudioManifestCaption[]>>({});
+  const [originalCaptions, setOriginalCaptions] = useState<StudioManifestCaption[] | null>(null);
+  const [ttsBusy, setTtsBusy] = useState(false);
+  const [ttsMessage, setTtsMessage] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/studio/localization/capabilities", { cache: "no-store" });
+        if (!res.ok) return;
+        const body = await res.json().catch(() => null);
+        if (!cancelled && body && typeof body === "object") setLocCaps(body as LocalizationCapabilities);
+      } catch { /* capabilities unavailable: controls stay disabled with reasons */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  const sourceLanguage = manifest?.analysis && typeof manifest.analysis.source_language === "string"
+    ? normalizeLanguageCode(manifest.analysis.source_language) : null;
+  const translationAvailable = locCaps.translation.status === "available";
+  const ttsAvailable = locCaps.tts.status === "available";
+  const dubbingLanguageValue = dubbingLanguage || subtitleLanguage || locTarget;
+  const dubbingVoiceValue = dubbingVoice || languageInfo(dubbingLanguageValue)?.tts_voice || "";
+  const translateCurrentCaptions = async () => {
+    if (!translationAvailable || locBusy) return;
+    const target = normalizeLanguageCode(locTarget);
+    if (!target) { setLocMessage("Choose a supported target language."); return; }
+    if (sourceLanguage && target === sourceLanguage) { setLocMessage("Target language matches the source language; captions are unchanged."); return; }
+    setLocBusy(true); setLocMessage(null);
+    try {
+      const originals = originalCaptions ?? captions.map((c) => ({ ...c }));
+      const sourceTexts = (originalCaptions ?? captions).map((c) => c.text);
+      const res = await fetch("/api/studio/localization/translate", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texts: sourceTexts, sourceLanguage: sourceLanguage ?? "auto", targetLanguage: target }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Translation failed.");
+      const translations: string[] = Array.isArray(body.translations) ? body.translations : [];
+      if (translations.length !== sourceTexts.length) throw new Error("Translation returned an unexpected number of lines.");
+      const translated = captions.map((c, i) => ({ ...c, text: translations[i] ?? c.text }));
+      setOriginalCaptions(originals);
+      setSubtitleTracks((prev) => ({ ...prev, [target]: translated }));
+      setCaptions(translated);
+      setSubtitleLanguage(target);
+      setLocMessage(`Translated captions to ${languageInfo(target)?.name ?? target}. Originals are preserved below for comparison; switch tracks to return to them.`);
+    } catch (error) {
+      setLocMessage(error instanceof Error ? error.message : "Translation failed.");
+    } finally { setLocBusy(false); }
+  };
+  const switchSubtitleTrack = (track: string) => {
+    const currentCode = subtitleLanguage || sourceLanguage || "original";
+    setSubtitleTracks((prev) => ({ ...prev, [currentCode]: captions }));
+    if (track === "original") {
+      if (originalCaptions) setCaptions(originalCaptions);
+      setSubtitleLanguage(sourceLanguage ?? undefined);
+    } else {
+      const stored = subtitleTracks[track];
+      if (stored) setCaptions(stored);
+      setSubtitleLanguage(track);
+    }
+    setLocMessage(null);
+  };
+  const previewDubbingVoice = async () => {
+    if (!ttsAvailable || ttsBusy) return;
+    const sample = captions[0]?.text;
+    if (!sample) { setTtsMessage("Add captions first, then preview the voice."); return; }
+    setTtsBusy(true); setTtsMessage(null);
+    try {
+      const res = await fetch("/api/studio/localization/tts", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: sample.slice(0, 200), language: dubbingLanguageValue, ...(dubbingVoiceValue ? { voice: dubbingVoiceValue } : {}) }),
+      });
+      if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error || "Voice preview failed."); }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+      setTtsMessage("Playing a stock-voice preview of the first caption.");
+    } catch (error) {
+      setTtsMessage(error instanceof Error ? error.message : "Voice preview failed.");
+    } finally { setTtsBusy(false); }
+  };
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -163,6 +257,7 @@ export function StudioEditor({ jobId }: { jobId: string }) {
     editingPreset, zoomIntensity, calloutsEnabled, calloutText, brandIntroText, brandOutroText,
     brandIntroSeconds, brandOutroSeconds, removePauses, audioClarity, musicUrl, musicVolume,
     musicDucking, musicFadeInSeconds, musicFadeOutSeconds, generatedPlacements,
+    subtitleLanguage, dubbingEnabled, dubbingVoice, dubbingLanguage,
   };
   const currentDraftFingerprint = editDraftFingerprint(currentDraft);
   const isDirty = savedDraftFingerprint !== currentDraftFingerprint;
@@ -573,6 +668,10 @@ export function StudioEditor({ jobId }: { jobId: string }) {
         if (phase2.brandOutroText !== undefined) setBrandOutroText(phase2.brandOutroText);
         if (phase2.brandIntroSeconds !== undefined) setBrandIntroSeconds(phase2.brandIntroSeconds);
         if (phase2.brandOutroSeconds !== undefined) setBrandOutroSeconds(phase2.brandOutroSeconds);
+        if (phase2.subtitleLanguage !== undefined) setSubtitleLanguage(phase2.subtitleLanguage);
+        if (phase2.dubbingEnabled !== undefined) setDubbingEnabled(phase2.dubbingEnabled);
+        if (phase2.dubbingVoice !== undefined) setDubbingVoice(phase2.dubbingVoice);
+        if (phase2.dubbingLanguage !== undefined) setDubbingLanguage(phase2.dubbingLanguage);
         if (phase2.removePauses !== undefined) setRemovePauses(phase2.removePauses);
         if (phase2.audioClarity !== undefined) setAudioClarity(phase2.audioClarity);
         if (phase2.musicVolume !== undefined) setMusicVolume(phase2.musicVolume);
@@ -1339,6 +1438,63 @@ export function StudioEditor({ jobId }: { jobId: string }) {
                   })()}
                 </div>
               )}
+              <div className="space-y-2 rounded-md border border-neutral-800 bg-neutral-900/60 p-3">
+                <p className="text-xs font-medium text-neutral-200">Localization &amp; subtitles</p>
+                <p className="text-[10px] text-neutral-500">
+                  Source language: {sourceLanguage ? (languageInfo(sourceLanguage)?.name ?? sourceLanguage) : "auto-detected at transcription"}.
+                  Translation: {translationAvailable ? "available (LLM, context-aware)" : `unavailable — ${locCaps.translation.reason ?? "not configured"}`}.
+                  Speech: {ttsAvailable ? "available (stock voices)" : `unavailable — ${locCaps.tts.reason ?? "not installed"}`}. Voice cloning is not offered.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block space-y-1 text-xs text-neutral-400">Translate captions to
+                    <select aria-label="Translation target language" value={locTarget} onChange={(e) => setLocTarget(e.target.value)} disabled={locBusy || !translationAvailable} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100 disabled:opacity-60">
+                      {LOCALIZATION_LANGUAGES.map((l) => (<option key={l.code} value={l.code}>{l.name} ({l.native_name})</option>))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1 text-xs text-neutral-400">Active subtitle track
+                    <select aria-label="Active subtitle track" value={subtitleLanguage ?? "original"} onChange={(e) => switchSubtitleTrack(e.target.value)} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100">
+                      <option value="original">Original{sourceLanguage ? ` (${sourceLanguage})` : ""}</option>
+                      {Object.keys(subtitleTracks).filter((code) => code !== (sourceLanguage ?? "")).map((code) => (<option key={code} value={code}>{languageInfo(code)?.name ?? code}</option>))}
+                    </select>
+                  </label>
+                </div>
+                <Button type="button" size="sm" variant="outline" disabled={!translationAvailable || locBusy} onClick={() => void translateCurrentCaptions()}>
+                  {locBusy ? "Translating…" : `Translate captions to ${languageInfo(locTarget)?.name ?? locTarget}`}
+                </Button>
+                {!translationAvailable && <span className="block text-[10px] text-neutral-500">Translation needs the server LLM provider (CLIPFORGE_AI_API_KEY). Captions remain editable in the original language.</span>}
+                {locMessage && <span className="block text-[10px] text-emerald-400" role="status">{locMessage}</span>}
+                {originalCaptions && subtitleLanguage && (
+                  <details className="text-[10px] text-neutral-500">
+                    <summary className="cursor-pointer">Original captions (read-only comparison)</summary>
+                    <ul className="mt-1 space-y-0.5" dir={isRtlLanguage(sourceLanguage) ? "rtl" : undefined}>
+                      {originalCaptions.map((c, i) => (<li key={i} dir="auto"><span className="text-neutral-600">{formatTimestamp(c.start)}</span> {c.text}</li>))}
+                    </ul>
+                  </details>
+                )}
+                <p className="text-[10px] text-neutral-500">Translated captions keep the original segment timing; word-level translated timing is not available. Only the active track is saved with the edit — switch back to the original track to restore it.</p>
+                <label className="flex items-start gap-2 text-xs text-neutral-300">
+                  <input type="checkbox" checked={dubbingEnabled ?? false} disabled={!ttsAvailable} onChange={(e) => { setDubbingEnabled(e.target.checked); setDubbingLanguage(dubbingLanguageValue); }} className="mt-0.5 accent-emerald-500 disabled:opacity-60" />
+                  <span>Dubbed audio (stock TTS voice, mixed at render){!ttsAvailable ? " — unavailable on this server" : ""}</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block space-y-1 text-xs text-neutral-400">Dubbing language
+                    <select aria-label="Dubbing language" value={dubbingLanguageValue} onChange={(e) => { setDubbingLanguage(e.target.value); setDubbingVoice(languageInfo(e.target.value)?.tts_voice); }} disabled={!ttsAvailable} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100 disabled:opacity-60">
+                      {LOCALIZATION_LANGUAGES.map((l) => (<option key={l.code} value={l.code}>{l.name}</option>))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1 text-xs text-neutral-400">Stock voice
+                    <select aria-label="Dubbing voice" value={dubbingVoiceValue} onChange={(e) => setDubbingVoice(e.target.value || undefined)} disabled={!ttsAvailable} className="w-full rounded-md border border-neutral-700 bg-neutral-900 p-2 text-sm text-neutral-100 disabled:opacity-60">
+                      <option value={languageInfo(dubbingLanguageValue)?.tts_voice ?? ""}>{languageInfo(dubbingLanguageValue)?.tts_voice ?? "Default voice"}</option>
+                      {dubbingVoiceValue && dubbingVoiceValue !== languageInfo(dubbingLanguageValue)?.tts_voice ? (<option value={dubbingVoiceValue}>{dubbingVoiceValue}</option>) : null}
+                    </select>
+                  </label>
+                </div>
+                <Button type="button" size="sm" variant="outline" disabled={!ttsAvailable || ttsBusy} onClick={() => void previewDubbingVoice()}>
+                  {ttsBusy ? "Preparing preview…" : "Preview voice (first caption)"}
+                </Button>
+                {ttsMessage && <span className="block text-[10px] text-neutral-400" role="status">{ttsMessage}</span>}
+                {(dubbingEnabled ?? false) && <span className="block text-[10px] text-neutral-500">Dubbed audio is synthesized per caption at render time and muxed over the original track. If synthesis fails, the render keeps the original audio and records the reason.</span>}
+              </div>
               <label className="block space-y-1 text-xs text-neutral-400">Emphasis zoom · {Math.round((zoomIntensity ?? 0) * 100)}%
                 <input aria-label="Emphasis zoom intensity" type="range" min={0} max={1} step={0.05} value={zoomIntensity ?? 0} onChange={(event) => setZoomIntensity(Number(event.target.value))} className="w-full accent-emerald-500" />
                 <span className="block text-[10px] text-neutral-500">Gently zooms on numbers and emphasized words at render time.</span>
