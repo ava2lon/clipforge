@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { motion } from "framer-motion";
+import { EASE_EMPHASIS, MOTION_DURATIONS } from "@/lib/motion";
 import { signupAction, loginAction, resetPasswordAction } from "./actions";
 
 type AuthCardProps = {
@@ -114,7 +116,12 @@ export function AuthCard({ mode }: AuthCardProps) {
   };
 
   return (
-    <main className="grid min-h-screen lg:grid-cols-2">
+    <motion.main
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: MOTION_DURATIONS.slow, ease: EASE_EMPHASIS }}
+      className="grid min-h-screen lg:grid-cols-2"
+    >
       <aside className="relative hidden overflow-hidden border-r border-neutral-900 lg:flex lg:flex-col lg:justify-between lg:p-10" aria-hidden="true">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_70%_55%_at_30%_10%,rgba(16,185,129,0.16),transparent_65%)]" />
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#171717_1px,transparent_1px),linear-gradient(to_bottom,#171717_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] opacity-15 [mask-image:radial-gradient(ellipse_70%_60%_at_50%_30%,#000_55%,transparent_100%)]" />
@@ -266,6 +273,6 @@ export function AuthCard({ mode }: AuthCardProps) {
           </p>
         </div>
       </section>
-    </main>
+    </motion.main>
   );
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { motion } from "framer-motion";
+import { EASE_EMPHASIS, MOTION_DURATIONS } from "@/lib/motion";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
@@ -98,7 +100,12 @@ export function AppSidebar({ mobile = false }: { mobile?: boolean }) {
                     )}
                   >
                     {isActive ? (
-                      <span aria-hidden className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-primary" />
+                      <motion.span
+                        aria-hidden
+                        layoutId={mobile ? "sidebar-active-indicator-mobile" : "sidebar-active-indicator"}
+                        transition={{ duration: MOTION_DURATIONS.normal, ease: EASE_EMPHASIS }}
+                        className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-primary"
+                      />
                     ) : null}
                     <item.icon className={cn("h-4 w-4 shrink-0", isActive ? "text-primary" : "text-muted-foreground")} />
                     <span>{item.title}</span>

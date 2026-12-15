@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { AppHeader } from "@/components/app/app-header";
 import { AppSidebar } from "@/components/app/app-sidebar";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { motion } from "framer-motion";
+import { EASE_EMPHASIS, MOTION_DURATIONS } from "@/lib/motion";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -61,9 +63,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         
         {/* Scrollable Main Ingestion Viewport Boundary */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto">
-          <div className="animate-in fade-in duration-300">
+          <motion.div
+            key={pathname ?? "root"}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: MOTION_DURATIONS.normal, ease: EASE_EMPHASIS }}
+          >
             {children}
-          </div>
+          </motion.div>
         </main>
       </div>
 

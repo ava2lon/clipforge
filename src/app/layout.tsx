@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Providers } from "@/providers/providers";
+import { MotionProvider } from "@/components/motion/motion-primitives";
 import "./globals.css";
 
 // 1. Instantiating Next.js Fonts mapped directly to your Tailwind v4 Theme custom property hooks
@@ -58,7 +59,7 @@ export default function RootLayout({ children }: Readonly<RootLayoutProps>) {
     >
       <body className="font-sans antialiased text-neutral-200 selection:bg-emerald-500/20 selection:text-emerald-400">
         <Providers>
-          {children}
+          <MotionProvider>{children}</MotionProvider>
         </Providers>
       </body>
     </html>
