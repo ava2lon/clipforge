@@ -41,6 +41,13 @@
 /* Base Component Layer Overrides & CSS Variable Steps Extensions */
 @layer base {
   :root {
+    /* Animation tokens (shared with src/lib/motion.ts for JS-driven motion) */
+    --duration-fast: 120ms;
+    --duration-normal: 220ms;
+    --duration-slow: 380ms;
+    --ease-emphasis: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+
     /* Explicitly project the fractional steps scaling outward from the core baseline token */
     --radius-sm: calc(var(--radius) * 0.75);
     --radius-md: var(--radius);
@@ -108,6 +115,40 @@
   .text-balance {
     text-wrap: balance;
   }
+
+  /* Enter/exit animation system (tailwindcss-animate compatible subset).
+     Used by Radix-style components via data-state classes, e.g.
+     data-[state=open]:animate-in data-[state=open]:fade-in-0. */
+  .animate-in {
+    animation: cf-enter var(--duration-normal) var(--ease-emphasis) both;
+  }
+  .animate-out {
+    animation: cf-exit var(--duration-fast) var(--ease-standard) both;
+  }
+  .fade-in-0 { --cf-enter-opacity: 0; }
+  .fade-out-0 { --cf-exit-opacity: 0; }
+  .zoom-in-95 { --cf-enter-scale: 0.95; }
+  .zoom-out-95 { --cf-exit-scale: 0.95; }
+  .slide-in-from-top { --cf-enter-translate-y: -100%; }
+  .slide-in-from-bottom { --cf-enter-translate-y: 100%; }
+  .slide-in-from-left { --cf-enter-translate-x: -100%; }
+  .slide-in-from-right { --cf-enter-translate-x: 100%; }
+  .slide-out-to-top { --cf-exit-translate-y: -100%; }
+  .slide-out-to-bottom { --cf-exit-translate-y: 100%; }
+  .slide-out-to-left { --cf-exit-translate-x: -100%; }
+  .slide-out-to-right { --cf-exit-translate-x: 100%; }
+
+  /* Shimmer skeleton (transform-free; background-position sweep) */
+  .skeleton-shimmer {
+    background-image: linear-gradient(
+      100deg,
+      color-mix(in oklab, var(--color-secondary) 65%, transparent) 40%,
+      color-mix(in oklab, var(--color-foreground) 9%, transparent) 50%,
+      color-mix(in oklab, var(--color-secondary) 65%, transparent) 60%
+    );
+    background-size: 200% 100%;
+    animation: cf-shimmer 1.6s linear infinite;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -121,4 +162,25 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+@keyframes cf-enter {
+  from {
+    opacity: var(--cf-enter-opacity, 1);
+    transform: translate3d(var(--cf-enter-translate-x, 0), var(--cf-enter-translate-y, 0), 0)
+      scale(var(--cf-enter-scale, 1));
+  }
+}
+
+@keyframes cf-exit {
+  to {
+    opacity: var(--cf-exit-opacity, 1);
+    transform: translate3d(var(--cf-exit-translate-x, 0), var(--cf-exit-translate-y, 0), 0)
+      scale(var(--cf-exit-scale, 1));
+  }
+}
+
+@keyframes cf-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
 }

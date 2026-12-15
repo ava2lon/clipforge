@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/app/page-header";
+import { Reveal, Stagger, StaggerItem } from "@/components/motion/motion-primitives";
 
 export default function ProjectsPage() {
   const { projects, loading, creating, error, setError, createProject } = useProjects();
@@ -58,15 +59,18 @@ export default function ProjectsPage() {
         {loading ? (
           <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-neutral-400"><Loader2 className="h-4 w-4 animate-spin" /> Loading projects</div>
         ) : projects.length === 0 ? (
+          <Reveal>
           <div className="rounded-xl border border-dashed border-neutral-800 p-10 text-center">
             <FolderKanban className="mx-auto h-8 w-8 text-neutral-500" />
             <p className="mt-3 font-medium text-neutral-200">No projects yet</p>
             <p className="mt-1 text-sm text-neutral-500">Create a project above before ingesting your first video.</p>
           </div>
+          </Reveal>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <Stagger className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {projects.map((project) => (
-              <Card key={project.id} className="border-neutral-800 bg-neutral-950/50">
+              <StaggerItem key={project.id}>
+              <Card className="h-full border-neutral-800 bg-neutral-950/50">
                 <CardHeader className="pb-3">
                   <CardTitle className="line-clamp-2 text-base text-neutral-100">{project.title}</CardTitle>
                   <CardDescription className="text-xs text-neutral-500">
@@ -81,8 +85,9 @@ export default function ProjectsPage() {
                   </Button>
                 </CardContent>
               </Card>
+              </StaggerItem>
             ))}
-          </div>
+          </Stagger>
         )}
       </section>
     </div>

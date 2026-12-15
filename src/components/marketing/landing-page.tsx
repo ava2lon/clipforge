@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/brand/logo";
 import { SignOutButton } from "@/components/app/sign-out-button";
 import { cn } from "@/lib/utils";
+import { Reveal, Stagger, StaggerItem } from "@/components/motion/motion-primitives";
 
 const NAV_LINKS = [
   { label: "Product", href: "#capabilities" },
@@ -221,7 +222,8 @@ export function LandingPage({ isAuthenticated = false }: { isAuthenticated?: boo
           <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(ellipse_55%_45%_at_50%_0%,rgba(16,185,129,0.12),transparent_70%)]" />
           <div aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(to_right,#171717_1px,transparent_1px),linear-gradient(to_bottom,#171717_1px,transparent_1px)] bg-[size:4rem_4rem] opacity-15 [mask-image:radial-gradient(ellipse_65%_55%_at_50%_0%,#000_60%,transparent_100%)]" />
           <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-20 pt-16 sm:px-6 lg:grid-cols-2 lg:px-8 lg:pb-28 lg:pt-24">
-            <div className="max-w-2xl space-y-6">
+            <Reveal className="max-w-2xl">
+              <div className="space-y-6">
               <Badge variant="accent" className="w-fit font-mono text-[10px] uppercase tracking-[0.18em]">AI video production platform</Badge>
               <h1 className="text-balance text-4xl font-black leading-[1.08] tracking-tight text-neutral-50 sm:text-5xl lg:text-6xl">
                 Turn long-form video into high-performing short-form content.
@@ -248,37 +250,45 @@ export function LandingPage({ isAuthenticated = false }: { isAuthenticated?: boo
                 ))}
               </ul>
             </div>
+            </Reveal>
             <StudioPreview />
           </div>
         </section>
 
         <section id="capabilities" className="scroll-mt-24 border-t border-neutral-900">
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-            <div className="max-w-2xl space-y-3">
+            <Reveal>
+              <div className="max-w-2xl space-y-3">
               <p className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-400">Product capabilities</p>
               <h2 className="text-3xl font-bold tracking-tight text-neutral-50 sm:text-4xl">Everything from ingest to export, in one workspace</h2>
               <p className="text-sm leading-relaxed text-neutral-400 sm:text-base">Each capability below reflects functionality in the current application. Where a source or platform limits access, ClipForge says so instead of guessing.</p>
             </div>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            </Reveal>
+            <Stagger className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {CAPABILITIES.map((cap) => (
-                <article key={cap.title} className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-5 transition-colors hover:border-neutral-700 hover:bg-neutral-900/70">
+                <StaggerItem key={cap.title}>
+                <article className="h-full rounded-xl border border-neutral-800 bg-neutral-900/40 p-5 transition-colors hover:border-neutral-700 hover:bg-neutral-900/70">
                   <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-950/70">
                     <cap.icon className="h-4.5 w-4.5 text-emerald-400" aria-hidden="true" />
                   </div>
                   <h3 className="text-sm font-semibold text-neutral-50">{cap.title}</h3>
                   <p className="mt-2 text-[13px] leading-relaxed text-neutral-400">{cap.body}</p>
                 </article>
+                </StaggerItem>
               ))}
-            </div>
+            </Stagger>
           </div>
         </section>
 
         <section id="workflow" className="scroll-mt-24 border-t border-neutral-900 bg-neutral-900/20">
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-            <div className="max-w-2xl space-y-3">
+            <Reveal>
+              <div className="max-w-2xl space-y-3">
               <p className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-400">How it works</p>
               <h2 className="text-3xl font-bold tracking-tight text-neutral-50 sm:text-4xl">From long-form source to ready-to-post clips</h2>
             </div>
+            </Reveal>
+            <Reveal>
             <ol className="relative mt-12 grid gap-8 sm:grid-cols-2 lg:grid-cols-6 lg:gap-4">
               {WORKFLOW.map((step, index) => (
                 <li key={step.title} className="relative">
@@ -292,29 +302,35 @@ export function LandingPage({ isAuthenticated = false }: { isAuthenticated?: boo
                 </li>
               ))}
             </ol>
+            </Reveal>
           </div>
         </section>
 
         <section id="use-cases" className="scroll-mt-24 border-t border-neutral-900">
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-            <div className="max-w-2xl space-y-3">
+            <Reveal>
+              <div className="max-w-2xl space-y-3">
               <p className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-400">Use cases</p>
               <h2 className="text-3xl font-bold tracking-tight text-neutral-50 sm:text-4xl">Built for people who publish video every week</h2>
             </div>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            </Reveal>
+            <Stagger className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {USE_CASES.map((item) => (
-                <article key={item.title} className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-5 transition-colors hover:border-neutral-700 hover:bg-neutral-900/70">
+                <StaggerItem key={item.title}>
+                <article className="h-full rounded-xl border border-neutral-800 bg-neutral-900/40 p-5 transition-colors hover:border-neutral-700 hover:bg-neutral-900/70">
                   <item.icon className="h-5 w-5 text-emerald-400" aria-hidden="true" />
                   <h3 className="mt-3 text-sm font-semibold text-neutral-50">{item.title}</h3>
                   <p className="mt-2 text-[13px] leading-relaxed text-neutral-400">{item.body}</p>
                 </article>
+                </StaggerItem>
               ))}
-            </div>
+            </Stagger>
           </div>
         </section>
 
         <section className="border-t border-neutral-900 bg-neutral-900/20">
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+            <Reveal>
             <div className="grid gap-10 lg:grid-cols-2 lg:items-start">
               <div className="space-y-3">
                 <p className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-400">Technology &amp; reliability</p>
@@ -347,11 +363,13 @@ export function LandingPage({ isAuthenticated = false }: { isAuthenticated?: boo
                 ))}
               </ul>
             </div>
+            </Reveal>
           </div>
         </section>
 
         <section className="border-t border-neutral-900">
           <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+            <Reveal>
             <div className="rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 via-neutral-900/60 to-neutral-950 px-6 py-12 text-center sm:px-12">
               <Clapperboard className="mx-auto h-8 w-8 text-emerald-300" aria-hidden="true" />
               <h2 className="mx-auto mt-4 max-w-2xl text-balance text-3xl font-bold tracking-tight text-neutral-50 sm:text-4xl">Your next long-form video is already a week of clips.</h2>
@@ -365,6 +383,7 @@ export function LandingPage({ isAuthenticated = false }: { isAuthenticated?: boo
                 </Button>
               </div>
             </div>
+            </Reveal>
           </div>
         </section>
       </main>

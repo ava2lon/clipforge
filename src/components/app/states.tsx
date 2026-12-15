@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 /** Shared skeleton block for Suspense fallbacks. */
 export function SkeletonBlock({ className }: { className?: string }) {
-  return <div aria-hidden className={cn("animate-pulse rounded-md bg-secondary/70", className)} />;
+  return <div aria-hidden className={cn("skeleton-shimmer rounded-md bg-secondary/70", className)} />;
 }
 
 /** Shared loading panel replacing per-page spinner hand-rolls. */
