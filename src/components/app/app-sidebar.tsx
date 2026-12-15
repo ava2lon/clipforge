@@ -28,55 +28,85 @@ type NavItem = {
   icon: React.ComponentType<{ className?: string }>;
 };
 
-const items: NavItem[] = [
-  { title: "Dashboard Overview", href: "/dashboard", icon: LayoutDashboard },
-  { title: "Projects", href: "/dashboard/projects", icon: FolderKanban },
-  { title: "Video Ingestion", href: "/dashboard/upload", icon: Upload },
-  { title: "AI Generated Clips", href: "/dashboard/clips", icon: Scissors },
-  { title: "Brand Kit", href: "/dashboard/brand-kit", icon: Palette },
-  { title: "Publishing", href: "/dashboard/publishing", icon: Send },
-  { title: "Content Agent", href: "/dashboard/agent", icon: Bot },
-  { title: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
-  { title: "Workspace", href: "/dashboard/workspace", icon: Users },
-  { title: "Reviews", href: "/dashboard/reviews", icon: ClipboardCheck },
-  { title: "Developers", href: "/dashboard/developers", icon: Code2 },
-  { title: "Marketplace", href: "/dashboard/marketplace", icon: Store },
-  { title: "Billing", href: "/billing", icon: CreditCard },
-  { title: "Engine Settings", href: "/dashboard/settings", icon: Settings },
+type NavGroup = { label: string; items: NavItem[] };
+
+const groups: NavGroup[] = [
+  {
+    label: "Create",
+    items: [
+      { title: "Overview", href: "/dashboard", icon: LayoutDashboard },
+      { title: "Projects", href: "/dashboard/projects", icon: FolderKanban },
+      { title: "Upload video", href: "/dashboard/upload", icon: Upload },
+      { title: "Clips", href: "/dashboard/clips", icon: Scissors },
+    ],
+  },
+  {
+    label: "Produce",
+    items: [
+      { title: "Brand Kit", href: "/dashboard/brand-kit", icon: Palette },
+      { title: "Content Agent", href: "/dashboard/agent", icon: Bot },
+      { title: "Publishing", href: "/dashboard/publishing", icon: Send },
+      { title: "Reviews", href: "/dashboard/reviews", icon: ClipboardCheck },
+      { title: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
+    ],
+  },
+  {
+    label: "Manage",
+    items: [
+      { title: "Workspace & team", href: "/dashboard/workspace", icon: Users },
+      { title: "Developers", href: "/dashboard/developers", icon: Code2 },
+      { title: "Marketplace", href: "/dashboard/marketplace", icon: Store },
+      { title: "Billing", href: "/billing", icon: CreditCard },
+      { title: "Settings", href: "/dashboard/settings", icon: Settings },
+    ],
+  },
 ];
 
-export function AppSidebar() {
+export function AppSidebar({ mobile = false }: { mobile?: boolean }) {
   const pathname = usePathname();
 
   return (
-    <aside className="hidden min-h-screen w-64 shrink-0 flex-col justify-between self-start sticky top-0 border-r border-neutral-900 bg-neutral-950/60 p-5 backdrop-blur-md lg:flex">
-      <div className="space-y-8">
-        <div className="px-2"><Logo /></div>
-        <nav className="space-y-1">
-          {items.map((item) => {
-            const isActive =
-              pathname === item.href ||
-              (item.href !== "/dashboard" && pathname?.startsWith(item.href));
+    <aside
+      className={cn(
+        "min-h-screen w-64 shrink-0 flex-col justify-between self-start sticky top-0 border-r border-border bg-background/80 p-4 backdrop-blur-md",
+        mobile ? "flex w-full border-r-0" : "hidden lg:flex",
+      )}
+    >
+      <div className="space-y-6">
+        <div className="px-2 pt-1"><Logo /></div>
+        <nav className="space-y-5" aria-label="Primary">
+          {groups.map((group) => (
+            <div key={group.label} className="space-y-1">
+              <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {group.label}
+              </p>
+              {group.items.map((item) => {
+                const isActive =
+                  pathname === item.href ||
+                  (item.href !== "/dashboard" && pathname?.startsWith(item.href));
 
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex select-none items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-xs font-mono font-semibold uppercase tracking-tight transition-all",
-                  isActive
-                    ? "border-neutral-800 bg-neutral-900 text-emerald-400 shadow-inner"
-                    : "text-neutral-400 hover:bg-neutral-900/50 hover:text-neutral-200",
-                )}
-              >
-                <item.icon className={cn(
-                  "h-4 w-4 shrink-0 transition-colors",
-                  isActive ? "text-emerald-400" : "text-neutral-500 group-hover:text-neutral-300",
-                )} />
-                <span>{item.title}</span>
-              </Link>
-            );
-          })}
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    className={cn(
+                      "relative flex select-none items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                      isActive
+                        ? "bg-secondary text-foreground"
+                        : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+                    )}
+                  >
+                    {isActive ? (
+                      <span aria-hidden className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-primary" />
+                    ) : null}
+                    <item.icon className={cn("h-4 w-4 shrink-0", isActive ? "text-primary" : "text-muted-foreground")} />
+                    <span>{item.title}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
       </div>
       <WorkspaceSwitcher />

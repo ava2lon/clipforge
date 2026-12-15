@@ -57,11 +57,11 @@ export default function BlogPage() {
       <main className="mx-auto max-w-5xl px-4 py-20 sm:px-6 lg:px-8 space-y-12">
         
         <div className="flex flex-col gap-3 max-w-3xl border-b border-neutral-900 pb-10">
-          <div className="flex items-center gap-2 text-emerald-400 font-mono text-xs font-bold uppercase tracking-widest">
+          <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold uppercase tracking-widest">
             <Newspaper className="h-4 w-4" />
             <span>Operational Logbook</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black uppercase font-mono tracking-tight text-neutral-100">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             The ClipForge Blog
           </h1>
           <p className="text-sm sm:text-base font-medium text-neutral-400 leading-relaxed">
@@ -84,7 +84,7 @@ export default function BlogPage() {
                 </div>
                 
                 <Link href={`/blog/${post.slug}`} className="block group/title">
-                  <CardTitle className="text-base font-bold font-mono uppercase tracking-tight text-neutral-200 group-hover/title:text-emerald-400 transition-colors line-clamp-2 duration-200">
+                  <CardTitle className="text-base font-semibold tracking-tight text-neutral-200 group-hover/title:text-emerald-400 transition-colors line-clamp-2 duration-200">
                     {post.title}
                   </CardTitle>
                 </Link>

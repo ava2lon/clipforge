@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { publishingCapabilities } from "@/lib/publishing/providers";
 import { supportedTimeZones } from "@/lib/publishing/timezone";
+import { PageHeader } from "@/components/app/page-header";
 import {
   PublishingDashboard,
   type ConnectionView,
@@ -68,12 +69,10 @@ export default async function PublishingPage() {
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1 px-1">
-        <h1 className="font-mono text-xl font-black uppercase tracking-tight text-neutral-100">Publishing</h1>
-        <p className="text-xs font-medium text-neutral-400">
-          Connect accounts, schedule posts, and manage publication history. Status is only shown as published after the provider confirms it.
-        </p>
-      </header>
+      <PageHeader
+        title="Publishing"
+        description="Connect accounts, schedule posts, and manage publication history. Status is only shown as published after the provider confirms it."
+      />
       {storeError && (
         <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-200">{storeError}</div>
       )}

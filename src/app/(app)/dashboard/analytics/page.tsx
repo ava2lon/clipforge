@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PredictivePanel } from "@/features/analytics/predictive-panel";
+import { PageHeader } from "@/components/app/page-header";
 
 /**
  * Phase 5 analytics: renders only provider-returned snapshots stored by the
@@ -123,17 +124,15 @@ export default async function AnalyticsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1 px-1">
-          <h1 className="font-mono text-xl font-black uppercase tracking-tight text-neutral-100">Analytics</h1>
-          <p className="text-xs font-medium text-neutral-400">
-            Performance from connected publishing providers. Missing metrics are shown as unavailable, never as zero.
-          </p>
-        </div>
-        <Badge variant="outline" className="border-neutral-700 text-neutral-400">
-          {publishedPosts.length > 0 ? `${publishedPosts.length} published post${publishedPosts.length === 1 ? "" : "s"}` : "No provider data"}
-        </Badge>
-      </header>
+      <PageHeader
+        title="Analytics"
+        description="Performance from connected publishing providers. Missing metrics are shown as unavailable, never as zero."
+        actions={
+          <Badge variant="outline" className="border-border text-muted-foreground">
+            {publishedPosts.length > 0 ? `${publishedPosts.length} published post${publishedPosts.length === 1 ? "" : "s"}` : "No provider data"}
+          </Badge>
+        }
+      />
 
       {!storeAvailable && (
         <Card className="border-amber-500/20 bg-amber-500/5">

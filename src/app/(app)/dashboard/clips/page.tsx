@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { ClipGrid } from "@/features/clips/clip-grid";
-import { Loader2, Scissors } from "lucide-react";
+import { PageHeader } from "@/components/app/page-header";
+import { Loader2 } from "lucide-react";
 
 export const metadata = {
   title: "My Clips | ClipForge",
@@ -20,17 +21,10 @@ function ClipGridSkeleton() {
 export default function ClipsPage() {
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-1 px-1">
-        <div className="flex items-center gap-2">
-          <div className="rounded-md border border-emerald-500/20 bg-emerald-500/10 p-1 text-emerald-400 lg:hidden">
-            <Scissors className="h-3.5 w-3.5" />
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-neutral-100">My clips</h1>
-        </div>
-        <p className="text-sm text-neutral-400">
-          Browse generated clips, review explainable AI scores, preview video, and open the Studio editor.
-        </p>
-      </div>
+      <PageHeader
+        title="My clips"
+        description="Browse generated clips, review explainable AI scores, preview video, and open the Studio editor."
+      />
 
       <Suspense fallback={<ClipGridSkeleton />}>
         <ClipGrid />

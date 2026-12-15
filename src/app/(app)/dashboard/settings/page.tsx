@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Share2, Settings } from "lucide-react";
+import { PageHeader } from "@/components/app/page-header";
 
 const PROVIDERS = [
   { id: "tiktok", name: "TikTok", detail: "TikTok Content Posting API" },
@@ -68,21 +69,17 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1 px-1">
-        <h2 className="text-xl font-black uppercase font-mono tracking-tight text-neutral-100">
-          Workspace Settings
-        </h2>
-        <p className="text-xs font-medium text-neutral-400">
-          Workspace configuration and verified publishing connection records.
-        </p>
-      </header>
+      <PageHeader
+        title="Settings"
+        description="Workspace configuration and verified publishing connection records."
+      />
 
       <Tabs defaultValue="workspace" className="w-full space-y-4">
         <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border border-neutral-900 bg-neutral-950 p-1 sm:w-fit">
-          <TabsTrigger value="workspace" className="px-4 py-2 text-xs font-mono font-bold uppercase">
+          <TabsTrigger value="workspace" className="px-4 py-2 text-xs font-medium">
             <Settings className="mr-2 inline h-3.5 w-3.5" /> Workspace
           </TabsTrigger>
-          <TabsTrigger value="publishing" className="px-4 py-2 text-xs font-mono font-bold uppercase">
+          <TabsTrigger value="publishing" className="px-4 py-2 text-xs font-medium">
             <Share2 className="mr-2 inline h-3.5 w-3.5" /> Publishing
           </TabsTrigger>
         </TabsList>

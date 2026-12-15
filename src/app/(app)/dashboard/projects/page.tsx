@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PageHeader } from "@/components/app/page-header";
 
 export default function ProjectsPage() {
   const { projects, loading, creating, error, setError, createProject } = useProjects();
@@ -20,19 +21,15 @@ export default function ProjectsPage() {
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-emerald-400">
-            <FolderKanban className="h-5 w-5" />
-            <span className="text-xs font-mono font-semibold uppercase tracking-wider">Workspace</span>
-          </div>
-          <h2 className="mt-2 text-2xl font-bold tracking-tight text-neutral-100">Projects</h2>
-          <p className="mt-1 text-sm text-neutral-400">Organize source videos, processing jobs, and generated clips by project.</p>
-        </div>
-        <Button asChild className="bg-emerald-500 text-neutral-950 hover:bg-emerald-400">
-          <Link href="/dashboard/upload"><UploadCloud className="mr-2 h-4 w-4" /> Ingest video</Link>
-        </Button>
-      </section>
+      <PageHeader
+        title="Projects"
+        description="Organize source videos, processing jobs, and generated clips by project."
+        actions={
+          <Button asChild className="bg-emerald-500 text-neutral-950 hover:bg-emerald-400">
+            <Link href="/dashboard/upload"><UploadCloud className="mr-2 h-4 w-4" /> Upload video</Link>
+          </Button>
+        }
+      />
 
       <Card className="border-neutral-800 bg-neutral-950/50">
         <CardHeader>
@@ -77,9 +74,9 @@ export default function ProjectsPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <Button asChild variant="outline" className="w-full border-neutral-700">
+                  <Button asChild variant="outline" className="w-full border-border">
                     <Link href={`/dashboard/upload?projectId=${encodeURIComponent(project.id)}`}>
-                      <UploadCloud className="mr-2 h-4 w-4" /> Ingest into project
+                      <UploadCloud className="mr-2 h-4 w-4" /> Upload into project
                     </Link>
                   </Button>
                 </CardContent>

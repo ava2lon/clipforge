@@ -59,11 +59,11 @@ export default function DocsPage() {
         
         {/* Core Architecture Documentation Header */}
         <div className="flex flex-col gap-3 max-w-3xl border-b border-neutral-900 pb-10">
-          <div className="flex items-center gap-2 text-emerald-400 font-mono text-xs font-bold uppercase tracking-widest">
+          <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold uppercase tracking-widest">
             <Code className="h-4 w-4" />
             <span>Technical Reference Manual</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black uppercase font-mono tracking-tight text-neutral-100">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             ClipForge Core Engine Documentation
           </h1>
           <p className="text-sm sm:text-base font-medium text-neutral-400 leading-relaxed">
@@ -86,7 +86,7 @@ export default function DocsPage() {
                       <div className="p-1.5 rounded-md bg-neutral-900 border border-neutral-800 text-emerald-400">
                         <IconComponent className="h-4 w-4 shrink-0" />
                       </div>
-                      <CardTitle className="text-base font-bold font-mono uppercase tracking-tight text-neutral-200">
+                      <CardTitle className="text-base font-semibold tracking-tight text-neutral-200">
                         {section.title}
                       </CardTitle>
                     </div>
@@ -126,7 +126,7 @@ export default function DocsPage() {
               <ShieldCheck className="h-4 w-4" />
             </div>
             <div className="flex flex-col">
-              <span className="text-xs font-bold text-neutral-200 font-mono uppercase">API Reference Index</span>
+              <span className="text-xs font-semibold text-foreground uppercase">API Reference Index</span>
               <span className="text-[11px] text-neutral-500 font-medium">Review standardized JSON structures, webhook arrays, and status schema codes.</span>
             </div>
           </div>

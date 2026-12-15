@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, Command, Menu, UploadCloud } from "lucide-react";
+import { ClipboardCheck, Menu, UploadCloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/brand/logo";
 import { SignOutButton } from "@/components/app/sign-out-button";
@@ -13,7 +13,7 @@ interface AppHeaderProps {
 
 export function AppHeader({ title, onOpenSidebar }: AppHeaderProps) {
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-neutral-900 bg-neutral-950/80 px-4 py-3 backdrop-blur-md sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 w-full border-b border-border bg-background/80 px-4 py-3 backdrop-blur-md sm:px-6 lg:px-8">
       <div className="flex items-center justify-between gap-4 h-9">
         
         {/* Left Segment: Brand Context or Dynamic Page Title */}
@@ -23,7 +23,7 @@ export function AppHeader({ title, onOpenSidebar }: AppHeaderProps) {
             <Button 
               variant="ghost" 
               size="icon" 
-              className="lg:hidden shrink-0 h-8 w-8 border border-neutral-800 bg-neutral-900/20 text-neutral-400 hover:text-white" 
+              className="lg:hidden shrink-0 h-8 w-8 border border-border bg-card/50 text-muted-foreground hover:text-foreground" 
               onClick={onOpenSidebar}
               aria-label="Toggle Navigation Sidebar Menu"
             >
@@ -33,39 +33,33 @@ export function AppHeader({ title, onOpenSidebar }: AppHeaderProps) {
           </div>
 
           {/* Visual Vertical Anchor Divider */}
-          <div className="hidden h-4 w-px bg-neutral-800 lg:block shrink-0" />
+          <div className="hidden h-4 w-px bg-border lg:block shrink-0" />
           
-          <h1 className="hidden text-sm font-bold tracking-tight text-neutral-200 truncate lg:block font-mono">
+          <h1 className="hidden text-sm font-semibold tracking-tight text-foreground truncate lg:block">
             {title}
           </h1>
         </div>
 
         {/* Right Segment: Fast Access Global Control Tools */}
         <div className="flex items-center gap-2 shrink-0">
-          {/* Static Command Palette Target Trigger Button */}
-          <Button 
-            variant="outline" 
-            size="sm" 
-            className="hidden sm:inline-flex border-neutral-800 bg-neutral-950/40 hover:bg-neutral-900 text-neutral-400 hover:text-neutral-200 text-xs font-mono h-8 px-3 gap-2"
-            aria-label="Trigger global system command palette lookup"
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="hidden h-8 border-border bg-card/50 text-xs text-muted-foreground hover:text-foreground sm:inline-flex"
           >
-            <Command className="h-3.5 w-3.5 text-neutral-500" /> 
-            <span>Search Workspace...</span>
-            <kbd className="pointer-events-none inline-flex h-4.5 select-none items-center gap-0.5 rounded border border-neutral-800 bg-neutral-900 px-1.5 font-mono text-[9px] font-medium text-neutral-500 opacity-100 ml-2">
-              ⌘K
-            </kbd>
+            <Link href="/dashboard/projects" aria-label="Find a project">Find a project…</Link>
           </Button>
 
-          {/* Notifications Gateway Hook */}
-          <Button 
-            variant="outline" 
-            size="icon" 
-            className="border-neutral-800 bg-neutral-950/40 hover:bg-neutral-900 hover:text-white h-8 w-8 shrink-0 relative" 
-            aria-label="Open notifications overlay pane"
+          <Button
+            asChild
+            variant="outline"
+            size="icon"
+            className="h-8 w-8 shrink-0 border-border bg-card/50 text-muted-foreground hover:text-foreground"
           >
-            <Bell className="h-3.5 w-3.5 text-neutral-400" />
-            {/* Active Indicator Pulse Node */}
-            <span className="absolute top-1.5 right-1.5 d-flex h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-sm shadow-emerald-500/50" />
+            <Link href="/dashboard/reviews" aria-label="Review queue">
+              <ClipboardCheck className="h-4 w-4" />
+            </Link>
           </Button>
 
           <SignOutButton className="hidden sm:inline-flex" />
@@ -78,7 +72,7 @@ export function AppHeader({ title, onOpenSidebar }: AppHeaderProps) {
           >
             <Link href="/dashboard/upload" className="flex items-center gap-1.5">
               <UploadCloud className="h-3.5 w-3.5 stroke-[2.5]" /> 
-              <span className="hidden xs:inline">Ingest Video</span>
+              <span className="hidden xs:inline">Upload video</span>
             </Link>
           </Button>
         </div>

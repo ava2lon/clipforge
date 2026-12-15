@@ -10,21 +10,31 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
-  // Dynamic Route Title Parsing Dictionary for the Mercā Engine
+  // Route title for the app header
   const getRouteTitle = (path: string | null): string => {
-    if (!path) return "Workspace Console";
-    if (path.startsWith("/dashboard/upload")) return "Video Ingestion Pipeline";
+    if (!path) return "Overview";
+    if (path.startsWith("/dashboard/upload")) return "Upload video";
     if (path.startsWith("/dashboard/projects")) return "Projects";
-    if (path.startsWith("/dashboard/clips")) return "AI Generated Clips";
-    if (path.startsWith("/dashboard/studio")) return "Studio Editor";
-    if (path.startsWith("/dashboard/settings")) return "Engine Configuration";
-    return "Workspace Console";
+    if (path.startsWith("/projects/")) return "Project";
+    if (path.startsWith("/dashboard/clips")) return "Clips";
+    if (path.startsWith("/dashboard/studio") || path.startsWith("/dashboard/editor")) return "Studio Editor";
+    if (path.startsWith("/dashboard/brand-kit")) return "Brand Kit";
+    if (path.startsWith("/dashboard/marketplace")) return "Marketplace";
+    if (path.startsWith("/dashboard/agent")) return "Content Agent";
+    if (path.startsWith("/dashboard/publishing")) return "Publishing";
+    if (path.startsWith("/dashboard/analytics") || path.startsWith("/analytics")) return "Analytics";
+    if (path.startsWith("/dashboard/reviews")) return "Reviews";
+    if (path.startsWith("/dashboard/workspace")) return "Workspace & team";
+    if (path.startsWith("/dashboard/developers")) return "Developers";
+    if (path.startsWith("/billing")) return "Billing";
+    if (path.startsWith("/dashboard/settings")) return "Settings";
+    return "Overview";
   };
 
   const dynamicTitle = getRouteTitle(pathname);
 
   return (
-    <div className="flex min-h-screen w-full bg-neutral-950 text-neutral-200 antialiased selection:bg-emerald-500/20 selection:text-emerald-400">
+    <div className="flex min-h-screen w-full bg-background text-foreground antialiased">
       
       {/* Desktop Sidebar Anchor Component */}
       <AppSidebar />
@@ -33,11 +43,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <Sheet open={isMobileSidebarOpen} onOpenChange={setIsMobileSidebarOpen}>
         <SheetContent 
           side="left" 
-          className="p-0 w-64 bg-neutral-950 border-r border-neutral-900 text-neutral-200"
+          className="p-0 w-64 bg-background border-r border-border text-foreground"
         >
           {/* Reuse the exact sidebar layout inside the mobile overlay frame */}
           <div className="h-full w-full lg:hidden">
-            <AppSidebar />
+            <AppSidebar mobile />
           </div>
         </SheetContent>
       </Sheet>
