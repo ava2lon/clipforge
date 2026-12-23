@@ -641,7 +641,7 @@ class MetaClient implements PublishingProviderClient {
     const metrics = this.provider === "instagram"
       ? "impressions,reach,likes,comments,shares,saved,video_views,plays"
       : "page_post_engagements,page_video_views,page_video_unique_views";
-    const response = await this.graph(pageToken, `${encodeURIComponent(providerPostId)}`/insights?metric=${encodeURIComponent(metrics)}`);
+    const response = await this.graph(pageToken, `${encodeURIComponent(providerPostId)}/insights?metric=${encodeURIComponent(metrics)}`);
     const data = await this.readJsonOk(response, this.provider);
     const snapshots: PerformanceSnapshotInput[] = [];
     const now = new Date().toISOString();
