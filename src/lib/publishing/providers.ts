@@ -590,7 +590,7 @@ class MetaClient implements PublishingProviderClient {
           media_type: "REELS",
           video_url: mediaUrl,
           caption: [input.title, ...input.hashtags].filter(Boolean).join(" "),
-          access_token: accessToken,
+          access_token: pageToken,
         }).toString(),
       },
     );
@@ -614,7 +614,7 @@ class MetaClient implements PublishingProviderClient {
   }
 
   private async publishFacebookVideo(input: PublishVideoInput): Promise<{ providerPostId: string }> {
-    const accessToken = await this.pageAccessToken(input.accessToken);
+    const { pageToken: accessToken } = await this.pageAndInstagramAccount(input.accessToken);
     const pageId = await this.pageIdFromToken(input.accessToken);
     const mediaUrl = input.videoUrl ?? input.video;
     if (!mediaUrl || typeof mediaUrl !== "string") {
@@ -636,11 +636,12 @@ class MetaClient implements PublishingProviderClient {
     return { providerPostId: String(data.id || "") };
   }
 
-  async fetchInsights(accessToken: string, providerPostId: string): Promise<PerformanceSnapshotInput[]>: X
+  async fetchInsights(accessToken: string, providerPostId: string): Promise<PerformanceSnapshotInput[]> {
+    const { pageToken } = await this.pageAndInstagramAccount(accessToken);
     const metrics = this.provider === "instagram"
       ? "impressions,reach,likes,comments,shares,saved,video_views,plays"
       : "page_post_engagements,page_video_views,page_video_unique_views";
-    const response = await this.graph(pageAccessToken, `${encodeURIComponent(providerPostId)}/insights?metric=${encodeURIComponent(metrics)}`);
+    const response = await this.graph(pageToken, `${encodeURIComponent(providerPostId)}`/insights?metric=${encodeURIComponent(metrics)}`);
     const data = await this.readJsonOk(response, this.provider);
     const snapshots: PerformanceSnapshotInput[] = [];
     const now = new Date().toISOString();
@@ -682,7 +683,8 @@ class MetaClient implements PublishingProviderClient {
     if (!pageList.length) throw new ProviderApiError("No Facebook Pages found for this account.", 400, "provider_error");
     return String(pageList[0].id);
   }
-export function getPublishingProvider(
+}
+
 export function getPublishingProvider(
   provider: PublishingProvider,
   fetchImpl: FetchLike = (input, init) => fetch(input, init),
