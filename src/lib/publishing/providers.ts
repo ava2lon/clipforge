@@ -605,7 +605,7 @@ class MetaClient implements PublishingProviderClient {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
           creation_id: creationId,
-          access_token: accessToken,
+          access_token: pageToken,
         }).toString(),
       },
     );
