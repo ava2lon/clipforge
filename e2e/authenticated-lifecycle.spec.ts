@@ -138,7 +138,12 @@ test("authenticated upload → clipping → editor render → durable download",
   // Dedicated E2E accounts may start without a project. Exercise the same
   // first-party project-creation flow exposed to normal users.
   if (projectOptions.length === 0) {
-    await page.getByLabel("New project name").fill(`E2E lifecycle ${new Date().toISOString()}`);
+    // The authenticated E2E job targets the Vercel production deployment. Wait for
+    // the deployment to expose the project-creation control before interacting;
+    // CI can start before Vercel has finished promoting the commit.
+    const newProjectNameInput = page.locator("#clipforge-new-project-name");
+    await expect(newProjectNameInput).toBeVisible({ timeout: 5 * 60_000 });
+    await newProjectNameInput.fill(`E2E lifecycle ${new Date().toISOString()}`);
     await page.getByRole("button", { name: "Create project", exact: true }).click();
     await expect(projectSelect).toBeEnabled({ timeout: 30_000 });
     await expect.poll(async () => projectSelect.locator("option").count(), { timeout: 30_000 }).toBeGreaterThan(1);

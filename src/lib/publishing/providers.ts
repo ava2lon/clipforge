@@ -104,6 +104,13 @@ export interface PublishingProviderClient {
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+function requireVideoBuffer(input: PublishVideoInput, provider: "youtube" | "tiktok"): Buffer {
+  if (!input.video || !Buffer.isBuffer(input.video) || input.video.byteLength === 0) {
+    throw new ProviderCapabilityError(`${provider} publishing requires non-empty video bytes.`);
+  }
+  return input.video;
+}
+
 function envConfig(provider: PublishingProvider): { clientId: string; clientSecret: string } {
   const prefix = provider.toUpperCase();
   return {
@@ -225,6 +232,7 @@ class YouTubeClient implements PublishingProviderClient {
 
   async publishVideo(input: PublishVideoInput): Promise<{ providerPostId: string }> {
     requireConfig("youtube");
+    const video = requireVideoBuffer(input, "youtube");
     const description = [input.description, ...input.hashtags.map((t) => (t.startsWith("#") ? t : `#${t}`))]
       .filter(Boolean)
       .join("\n\n");
@@ -236,7 +244,7 @@ class YouTubeClient implements PublishingProviderClient {
           Authorization: `Bearer ${input.accessToken}`,
           "Content-Type": "application/json",
           "X-Upload-Content-Type": "video/mp4",
-          "X-Upload-Content-Length": String(input.video.byteLength),
+          "X-Upload-Content-Length": String(video.byteLength),
         },
         body: JSON.stringify({
           snippet: { title: input.title.slice(0, 100), description: description.slice(0, 5000) },
@@ -252,7 +260,7 @@ class YouTubeClient implements PublishingProviderClient {
     const uploadResponse = await this.fetchImpl(uploadUrl, {
       method: "PUT",
       headers: { "Content-Type": "video/mp4" },
-      body: new Uint8Array(input.video),
+      body: new Uint8Array(video),
     });
     const data = await readJson(uploadResponse, "youtube");
     if (!data?.id) throw new ProviderApiError("youtube API error: upload returned no video id", uploadResponse.status, "provider_error");
@@ -380,7 +388,8 @@ class TikTokClient implements PublishingProviderClient {
 
   async publishVideo(input: PublishVideoInput): Promise<{ providerPostId: string }> {
     requireConfig("tiktok");
-    const total = input.video.byteLength;
+    const video = requireVideoBuffer(input, "tiktok");
+    const total = video.byteLength;
     const initResponse = await this.fetchImpl("https://open.tiktokapis.com/v2/post/publish/content/init/", {
       method: "POST",
       headers: { Authorization: `Bearer ${input.accessToken}`, "Content-Type": "application/json" },
@@ -406,7 +415,7 @@ class TikTokClient implements PublishingProviderClient {
     }
     for (let start = 0; start < total; start += TIKTOK_CHUNK_SIZE) {
       const end = Math.min(start + TIKTOK_CHUNK_SIZE, total) - 1;
-      const chunk = input.video.subarray(start, end + 1);
+      const chunk = video.subarray(start, end + 1);
       const chunkResponse = await this.fetchImpl(uploadUrl, {
         method: "PUT",
         headers: {
@@ -491,6 +500,7 @@ class MetaClient implements PublishingProviderClient {
 
   private graph(token: string, path: string, init?: RequestInit): Promise<Response> {
     const url = new URL(`https://graph.facebook.com/${this.graphVersion}/${path}`);
+    url.searchParams.set("access_token", token);
     return this.fetchImpl(url.toString(), init);
   }
 
@@ -576,7 +586,7 @@ class MetaClient implements PublishingProviderClient {
 
   private async publishInstagramReel(input: PublishVideoInput): Promise<{ providerPostId: string }> {
     const { pageToken, instagramAccountId } = await this.pageAndInstagramAccount(input.accessToken);
-    const mediaUrl = input.videoUrl ?? input.video;
+    const mediaUrl = input.videoUrl;
     if (!mediaUrl || typeof mediaUrl !== "string") {
       throw new ProviderCapabilityError("Instagram video publishing requires a publicly reachable media URL.");
     }
@@ -590,7 +600,7 @@ class MetaClient implements PublishingProviderClient {
           media_type: "REELS",
           video_url: mediaUrl,
           caption: [input.title, ...input.hashtags].filter(Boolean).join(" "),
-          access_token: accessToken,
+          access_token: pageToken,
         }).toString(),
       },
     );
@@ -605,7 +615,7 @@ class MetaClient implements PublishingProviderClient {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({
           creation_id: creationId,
-          access_token: accessToken,
+          access_token: pageToken,
         }).toString(),
       },
     );
@@ -614,9 +624,9 @@ class MetaClient implements PublishingProviderClient {
   }
 
   private async publishFacebookVideo(input: PublishVideoInput): Promise<{ providerPostId: string }> {
-    const accessToken = await this.pageAccessToken(input.accessToken);
+    const { pageToken: accessToken } = await this.pageAndInstagramAccount(input.accessToken);
     const pageId = await this.pageIdFromToken(input.accessToken);
-    const mediaUrl = input.videoUrl ?? input.video;
+    const mediaUrl = input.videoUrl;
     if (!mediaUrl || typeof mediaUrl !== "string") {
       throw new ProviderCapabilityError("Facebook video publishing requires a publicly reachable media URL.");
     }
@@ -636,11 +646,12 @@ class MetaClient implements PublishingProviderClient {
     return { providerPostId: String(data.id || "") };
   }
 
-  async fetchInsights(accessToken: string, providerPostId: string): Promise<PerformanceSnapshotInput[]>: X
+  async fetchInsights(accessToken: string, providerPostId: string): Promise<PerformanceSnapshotInput[]> {
+    const { pageToken } = await this.pageAndInstagramAccount(accessToken);
     const metrics = this.provider === "instagram"
       ? "impressions,reach,likes,comments,shares,saved,video_views,plays"
       : "page_post_engagements,page_video_views,page_video_unique_views";
-    const response = await this.graph(pageAccessToken, `${encodeURIComponent(providerPostId)}/insights?metric=${encodeURIComponent(metrics)}`);
+    const response = await this.graph(pageToken, `${encodeURIComponent(providerPostId)}/insights?metric=${encodeURIComponent(metrics)}`);
     const data = await this.readJsonOk(response, this.provider);
     const snapshots: PerformanceSnapshotInput[] = [];
     const now = new Date().toISOString();
@@ -682,7 +693,8 @@ class MetaClient implements PublishingProviderClient {
     if (!pageList.length) throw new ProviderApiError("No Facebook Pages found for this account.", 400, "provider_error");
     return String(pageList[0].id);
   }
-export function getPublishingProvider(
+}
+
 export function getPublishingProvider(
   provider: PublishingProvider,
   fetchImpl: FetchLike = (input, init) => fetch(input, init),
@@ -693,9 +705,9 @@ export function getPublishingProvider(
     case "tiktok":
       return new TikTokClient(fetchImpl);
     case "instagram":
-      return new MetaBoundaryClient("instagram", fetchImpl);
+      return new MetaClient("instagram", fetchImpl);
     case "facebook":
-      return new MetaBoundaryClient("facebook", fetchImpl);
+      return new MetaClient("facebook", fetchImpl);
   }
 }
 
