@@ -121,10 +121,13 @@ export function UploadWorkflow() {
   const {
     projects,
     loading: loadingProjects,
+    creating: creatingProject,
     error: projectLoadError,
     selectedProjectId: projectId,
     setSelectedProjectId: setProjectId,
+    createProject,
   } = useProjects();
+  const [newProjectName, setNewProjectName] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [brollFiles, setBrollFiles] = useState<File[]>([]);
   const [brollKeywords, setBrollKeywords] = useState("");
@@ -569,7 +572,7 @@ export function UploadWorkflow() {
               id="clipforge-project-id"
               value={projectId}
               onChange={(event) => setProjectId(event.target.value)}
-              disabled={busy || loadingProjects || projects.length === 0}
+              disabled={busy || loadingProjects}
               className="h-10 w-full rounded-md border border-neutral-800 bg-neutral-900 px-3 text-sm text-neutral-100 outline-none focus:border-emerald-500 disabled:opacity-60"
             >
               <option value="">{loadingProjects ? "Loading projects..." : "Select a project"}</option>
@@ -578,14 +581,30 @@ export function UploadWorkflow() {
               ))}
             </select>
             {projectLoadError && <p role="alert" className="text-xs text-red-300">{projectLoadError}</p>}
-            {!loadingProjects && projects.length === 0 && (
-              <div className="rounded-md border border-neutral-800 bg-neutral-900/30 p-3">
-                <p className="mb-2 text-xs text-neutral-400">Create a project before ingesting a video.</p>
-                <Button asChild type="button" variant="outline" className="w-full border-neutral-700">
-                  <Link href="/dashboard/projects">Open Projects</Link>
+            <div className="space-y-2 rounded-md border border-neutral-800 bg-neutral-900/30 p-3">
+              <Label htmlFor="clipforge-new-project-name">New project name</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="clipforge-new-project-name"
+                  value={newProjectName}
+                  onChange={(event) => setNewProjectName(event.target.value)}
+                  disabled={busy || creatingProject}
+                  placeholder="e.g. Product launch campaign"
+                  maxLength={100}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || creatingProject || !newProjectName.trim()}
+                  onClick={async () => {
+                    const created = await createProject(newProjectName);
+                    if (created) setNewProjectName("");
+                  }}
+                >
+                  {creatingProject ? "Creating..." : "Create project"}
                 </Button>
               </div>
-            )}
+            </div>
           </div>
 
           <div className="space-y-3">

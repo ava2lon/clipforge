@@ -15,6 +15,35 @@ import type {
   ProviderCapabilities,
   PublishingProvider,
 } from "./types";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+const PUBLISHING_MEDIA_BUCKET = "generated-clips";
+
+/** Upload clip bytes to private storage and return a short-lived signed delivery URL. */
+export async function signPublishingMedia(userId: string, jobId: string, fileName: string, video: Buffer): Promise<string> {
+  const admin = createAdminClient();
+  const path = `publishing/${userId}/${jobId}/${encodeURIComponent(fileName)}`;
+  const { error: uploadError } = await admin.storage.from(PUBLISHING_MEDIA_BUCKET).upload(path, video, {
+    contentType: "video/mp4",
+    cacheControl: "private, max-age=900",
+    upsert: true,
+  });
+  if (uploadError) throw new Error(`Could not stage media for delivery: ${uploadError.message}`);
+  const { data: signed, error: signError } = await admin.storage.from(PUBLISHING_MEDIA_BUCKET).createSignedUrl(path, 900, {
+    download: fileName,
+  });
+  if (signError || !signed?.signedUrl) throw new Error("Could not create a short-lived delivery URL for the rendered clip.");
+  return signed.signedUrl;
+}
+
+export async function removePublishingMedia(userId: string, jobId: string, fileName: string): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    await admin.storage.from(PUBLISHING_MEDIA_BUCKET).remove([`publishing/${userId}/${jobId}/${encodeURIComponent(fileName)}`]);
+  } catch {
+    // Best-effort cleanup of temporary delivery artifacts.
+  }
+}
 
 export class ProviderNotConfiguredError extends Error {
   readonly category = "provider_not_configured" as const;
@@ -52,7 +81,10 @@ export interface ProviderTokens {
 
 export interface PublishVideoInput {
   accessToken: string;
-  video: Buffer;
+  /** Uploaded video bytes (YouTube/TikTok/resumable uploads). */
+  video?: Buffer;
+  /** Short-lived publicly reachable media URL (Meta file_url uploads). */
+  videoUrl?: string;
   title: string;
   description: string;
   hashtags: string[];
@@ -415,21 +447,21 @@ class TikTokClient implements PublishingProviderClient {
 }
 
 // ---------------------------------------------------------------------------
-// Meta (Instagram / Facebook) — documented boundary, no fabricated upload.
-// Graph API publishing requires a publicly reachable media URL; rendered
-// clips live in private storage, so publishing stays disabled until clips
-// can be served through short-lived signed public URLs. OAuth connect for
-// Facebook is implemented; Instagram uses the Facebook login flow.
+// Meta (Instagram / Facebook) — Graph API publishing.
+// Publishing is offered only when Meta OAuth app credentials are configured.
+// Live activation additionally requires an approved Meta app and, for
+// Instagram, a professional account linked to a Facebook Page. Rendered clips
+// are delivered through short-lived signed URLs (see signPublishingMedia).
 // ---------------------------------------------------------------------------
-
-class MetaBoundaryClient implements PublishingProviderClient {
+class MetaClient implements PublishingProviderClient {
+  private readonly graphVersion = "v21.0";
   constructor(
     private readonly provider: "instagram" | "facebook",
     private readonly fetchImpl: FetchLike,
   ) {}
 
   private unavailableReason(): string {
-    return "Meta publishing requires a publicly reachable media URL and an approved Meta app; rendered clips are private, so publishing is not enabled. (Phase 5 boundary — see docs/phase5-audit.md.)";
+    return `Meta ${this.provider} publishing requires an approved Meta app, a professional Instagram/creator account (Instagram) or a Facebook Page (Facebook), and a publicly reachable media URL. Rendered clips are private by default; use short-lived signed delivery URLs.`;
   }
 
   capabilities(): ProviderCapabilities {
@@ -438,42 +470,79 @@ class MetaBoundaryClient implements PublishingProviderClient {
     return {
       provider: this.provider,
       oauthConfigured: configured,
-      publishingSupported: false,
-      insightsSupported: false,
-      unavailableReason: this.unavailableReason(),
+      publishingSupported: configured,
+      insightsSupported: configured,
+      unavailableReason: configured ? undefined : this.unavailableReason(),
     };
   }
 
   authorizationUrl(state: string, redirectUri: string): string {
     const { clientId } = requireConfig("facebook");
-    const url = new URL("https://www.facebook.com/v21.0/dialog/oauth");
+    const url = new URL(`https://www.facebook.com/${this.graphVersion}/dialog/oauth`);
     url.searchParams.set("client_id", clientId);
     url.searchParams.set("redirect_uri", redirectUri);
     url.searchParams.set("state", state);
     url.searchParams.set("response_type", "code");
     url.searchParams.set("scope", this.provider === "instagram"
       ? "instagram_basic,instagram_content_publish,pages_show_list"
-      : "pages_manage_posts,pages_read_engagement");
+      : "pages_manage_posts,pages_read_engagement,pages_show_list");
     return url.toString();
+  }
+
+  private graph(token: string, path: string, init?: RequestInit): Promise<Response> {
+    const url = new URL(`https://graph.facebook.com/${this.graphVersion}/${path}`);
+    return this.fetchImpl(url.toString(), init);
+  }
+
+  private async readJsonOk(response: Response, provider: string): Promise<any> {
+    const text = await response.text();
+    let parsed: any = null;
+    try { parsed = text ? JSON.parse(text) : null; } catch { /* fall through */ }
+    if (!response.ok) {
+      const message = parsed?.error?.message ?? parsed?.error_description ?? parsed?.message ?? `HTTP ${response.status}`;
+      let category: "rate_limited" | "provider_error" | "needs_reauth" = "provider_error";
+      if (response.status === 401) category = "needs_reauth";
+      else if (response.status === 429) category = "rate_limited";
+      throw new ProviderApiError(`${provider} API error: ${message}`, response.status, category);
+    }
+    return parsed;
   }
 
   async exchangeCode(code: string, redirectUri: string) {
     const { clientId, clientSecret } = requireConfig("facebook");
-    const url = new URL("https://graph.facebook.com/v21.0/oauth/access_token");
-    url.searchParams.set("client_id", clientId);
-    url.searchParams.set("client_secret", clientSecret);
-    url.searchParams.set("redirect_uri", redirectUri);
-    url.searchParams.set("code", code);
-    const response = await this.fetchImpl(url.toString());
-    const data = await readJson(response, "facebook");
-    const meResponse = await this.fetchImpl(
-      `https://graph.facebook.com/v21.0/me?fields=id,name&access_token=${encodeURIComponent(data.access_token)}`,
-    ).catch(() => null);
-    const me = meResponse?.ok ? await readJson(meResponse, "facebook").catch(() => null) : null;
+    const tokenResponse = await this.fetchImpl(
+      `https://graph.facebook.com/${this.graphVersion}/oauth/access_token?` +
+      `client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}` +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}&code=${encodeURIComponent(code)}`,
+    );
+    const data = await this.readJsonOk(tokenResponse, "facebook");
+    const shortLived = String(data.access_token);
+    const expiresAt = expiresAtIso(data.expires_in);
+
+    // Exchange for a long-lived user access token where Meta supports it.
+    let longLived = shortLived;
+    let longLivedExpiresAt = expiresAt;
+    try {
+      const llResponse = await this.fetchImpl(
+        `https://graph.facebook.com/${this.graphVersion}/oauth/access_token?` +
+        `grant_type=fb_exchange_token&client_id=${encodeURIComponent(clientId)}` +
+        `&client_secret=${encodeURIComponent(clientSecret)}&fb_exchange_token=${encodeURIComponent(shortLived)}`,
+      );
+      const llData = await this.readJsonOk(llResponse, "facebook");
+      if (llData.access_token) {
+        longLived = String(llData.access_token);
+        longLivedExpiresAt = expiresAtIso(llData.expires_in) ?? expiresAt;
+      }
+    } catch {
+      // Long-lived exchange is best-effort; continue with the short-lived token.
+    }
+
+    const meResponse = await this.graph(longLived, "me?fields=id,name");
+    const me = meResponse?.ok ? await this.readJsonOk(meResponse, "facebook") : null;
     return {
-      accessToken: data.access_token,
+      accessToken: longLived,
       refreshToken: null,
-      expiresAt: expiresAtIso(data.expires_in),
+      expiresAt: longLivedExpiresAt,
       scopes: [] as string[],
       providerUserId: me?.id ? String(me.id) : "",
       username: me?.name ?? null,
@@ -481,18 +550,139 @@ class MetaBoundaryClient implements PublishingProviderClient {
   }
 
   async refreshAccessToken(_refreshToken: string): Promise<ProviderTokens> {
-    throw new ProviderCapabilityError("Meta long-lived token exchange is not enabled in this deployment.");
+    throw new ProviderCapabilityError("Meta long-lived tokens are refreshed by re-running the OAuth exchange; Meta does not issue refresh tokens.");
   }
 
-  async publishVideo(_input: PublishVideoInput): Promise<{ providerPostId: string }> {
-    throw new ProviderCapabilityError(this.unavailableReason());
+  async revokeToken(accessToken: string): Promise<void> {
+    const { clientId, clientSecret } = requireConfig("facebook");
+    try {
+      await this.fetchImpl(
+        `https://graph.facebook.com/${this.graphVersion}/oauth/revoke?` +
+        `client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}` +
+        `&access_token=${encodeURIComponent(accessToken)}`,
+      );
+    } catch {
+      // Revocation is best-effort; mark client-side revocation regardless.
+    }
   }
 
-  async fetchInsights(_accessToken: string, _providerPostId: string): Promise<PerformanceSnapshotInput[]> {
-    throw new ProviderCapabilityError(this.unavailableReason());
+  // ------------------------------------------------------------------
+  // Instagram: Graph API media container + publish flow
+  // ------------------------------------------------------------------
+  async publishVideo(input: PublishVideoInput): Promise<{ providerPostId: string }> {
+    if (this.provider === "instagram") return this.publishInstagramReel(input);
+    return this.publishFacebookVideo(input);
   }
-}
 
+  private async publishInstagramReel(input: PublishVideoInput): Promise<{ providerPostId: string }> {
+    const { pageToken, instagramAccountId } = await this.pageAndInstagramAccount(input.accessToken);
+    const mediaUrl = input.videoUrl ?? input.video;
+    if (!mediaUrl || typeof mediaUrl !== "string") {
+      throw new ProviderCapabilityError("Instagram video publishing requires a publicly reachable media URL.");
+    }
+    const target = instagramAccountId || "me";
+    const createResponse = await this.fetchImpl(
+      `https://graph.facebook.com/${this.graphVersion}/${encodeURIComponent(target)}/media`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          media_type: "REELS",
+          video_url: mediaUrl,
+          caption: [input.title, ...input.hashtags].filter(Boolean).join(" "),
+          access_token: accessToken,
+        }).toString(),
+      },
+    );
+    const created = await this.readJsonOk(createResponse, "instagram");
+    const creationId = String(created.id || "");
+    if (!creationId) throw new ProviderApiError("Instagram media container was not created.", 502, "provider_error");
+
+    const publishResponse = await this.fetchImpl(
+      `https://graph.facebook.com/${this.graphVersion}/${encodeURIComponent(target)}/media_publish`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          creation_id: creationId,
+          access_token: accessToken,
+        }).toString(),
+      },
+    );
+    const published = await this.readJsonOk(publishResponse, "instagram");
+    return { providerPostId: String(published.id || creationId) };
+  }
+
+  private async publishFacebookVideo(input: PublishVideoInput): Promise<{ providerPostId: string }> {
+    const accessToken = await this.pageAccessToken(input.accessToken);
+    const pageId = await this.pageIdFromToken(input.accessToken);
+    const mediaUrl = input.videoUrl ?? input.video;
+    if (!mediaUrl || typeof mediaUrl !== "string") {
+      throw new ProviderCapabilityError("Facebook video publishing requires a publicly reachable media URL.");
+    }
+    const response = await this.fetchImpl(
+      `https://graph.facebook.com/${this.graphVersion}/${pageId}/videos`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          file_url: mediaUrl,
+          description: [input.title, ...input.hashtags].filter(Boolean).join(" "),
+          access_token: accessToken,
+        }).toString(),
+      },
+    );
+    const data = await this.readJsonOk(response, "facebook");
+    return { providerPostId: String(data.id || "") };
+  }
+
+  async fetchInsights(accessToken: string, providerPostId: string): Promise<PerformanceSnapshotInput[]>: X
+    const metrics = this.provider === "instagram"
+      ? "impressions,reach,likes,comments,shares,saved,video_views,plays"
+      : "page_post_engagements,page_video_views,page_video_unique_views";
+    const response = await this.graph(pageAccessToken, `${encodeURIComponent(providerPostId)}/insights?metric=${encodeURIComponent(metrics)}`);
+    const data = await this.readJsonOk(response, this.provider);
+    const snapshots: PerformanceSnapshotInput[] = [];
+    const now = new Date().toISOString();
+    for (const item of (data?.data ?? [])) {
+      const values = item?.values ?? [];
+      const latest = values[values.length - 1] ?? {};
+      snapshots.push({
+        metric: String(item?.title || item?.metric || "unknown"),
+        value: Number(latest.value ?? 0),
+        source: this.provider,
+        retrievedAt: now,
+      });
+    }
+    return snapshots;
+  }
+
+  /** Resolve a page access token (and linked Instagram account id when available) from a user access token. */
+  private async pageAndInstagramAccount(userAccessToken: string): Promise<{ pageToken: string; instagramAccountId: string | null }> {
+    const fields = this.provider === "instagram"
+      ? "id,name,access_token,instagram_business_account{id}"
+      : "id,name,access_token";
+    const accountsResponse = await this.graph(userAccessToken, `me/accounts?fields=${encodeURIComponent(fields)}`);
+    const accounts = await this.readJsonOk(accountsResponse, this.provider);
+    const pageList = accounts?.data ?? [];
+    if (!pageList.length) throw new ProviderApiError(`No Facebook Pages found for this account. ${this.provider === "instagram" ? "Instagram publishing requires a linked Facebook Page." : ""}`, 400, "provider_error");
+    const chosen = this.provider === "instagram"
+      ? pageList.find((p: any) => p.instagram_business_account?.id) ?? pageList[0]
+      : pageList[0];
+    const token = String(chosen.access_token || "");
+    if (!token) throw new ProviderApiError("Page access token is not available.", 400, "provider_error");
+    const igId = chosen.instagram_business_account?.id ?? null;
+    return { pageToken: token, instagramAccountId: igId };
+  }
+
+  private async pageIdFromToken(userAccessToken: string): Promise<string> {
+    const accountsResponse = await this.graph(userAccessToken, "me/accounts?fields=id,name,access_token");
+    const accounts = await this.readJsonOk(accountsResponse, this.provider);
+    const pageList = accounts?.data ?? [];
+    if (!pageList.length) throw new ProviderApiError("No Facebook Pages found for this account.", 400, "provider_error");
+    return String(pageList[0].id);
+  }
+export function getPublishingProvider(
 export function getPublishingProvider(
   provider: PublishingProvider,
   fetchImpl: FetchLike = (input, init) => fetch(input, init),

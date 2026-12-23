@@ -14,6 +14,8 @@ import { emitDeveloperEventBestEffort } from "@/lib/developer/events";
 import {
   ProviderApiError,
   getPublishingProvider,
+  removePublishingMedia,
+  signPublishingMedia,
 } from "./providers";
 import {
   canTransition,
@@ -148,10 +150,12 @@ export async function publishPostById(postId: string): Promise<PublishPostStatus
   if (!claimed) {
     throw new PublishError("This post is already being published or cannot be published from its current status.", "permanent");
   }
+  const provider = post.provider as PublishingProvider;
+  const client = getPublishingProvider(provider);
+  const caps = client.capabilities();
+  const isMetaProvider = provider === "instagram" || provider === "facebook";
+  let mediaUrl: string | undefined;
   try {
-    const provider = post.provider as PublishingProvider;
-    const client = getPublishingProvider(provider);
-    const caps = client.capabilities();
     if (!caps.publishingSupported) {
       throw new PublishError(caps.unavailableReason ?? `${provider} publishing is not available.`, "provider_not_configured");
     }
@@ -179,14 +183,29 @@ export async function publishPostById(postId: string): Promise<PublishPostStatus
     if (preset?.maxFileBytes != null && video.byteLength > preset.maxFileBytes) {
       throw new PublishError("Clip file exceeds the preset maximum file size.", "invalid_media");
     }
-    const result = await client.publishVideo({
+
+    // Meta platforms require a publicly reachable media URL. Rendered clips live
+    // in private storage, so issue a short-lived signed delivery URL and remove
+    // the temporary artifact once the publish attempt reaches a terminal state.
+    let mediaUrl: string | undefined;
+    if (isMetaProvider) {
+      mediaUrl = await signPublishingMedia(String(post.user_id), String(post.job_id), String(post.clip_filename), video);
+    }
+
+    let mediaInput: any = {
       accessToken,
-      video,
       title: String(post.caption ?? "").slice(0, 100) || "ClipForge clip",
       description: String(post.caption ?? ""),
       hashtags: Array.isArray(post.hashtags) ? post.hashtags : [],
       privacyStatus: "private",
-    });
+    };
+    if (isMetaProvider) {
+      mediaInput.videoUrl = mediaUrl;
+    } else {
+      mediaInput.video = video;
+    }
+
+    const result = await client.publishVideo(mediaInput);
     const finished = await transitionPost(postId, ["publishing"], {
       status: "published",
       provider_post_id: result.providerPostId,
@@ -199,8 +218,10 @@ export async function publishPostById(postId: string): Promise<PublishPostStatus
       payload: { post_id: postId, provider: String(post.provider), provider_post_id: result.providerPostId, job_id: String(post.job_id) },
       dedupeKey: `publishing.published:${postId}`,
     });
+    if (isMetaProvider && mediaUrl) await removePublishingMedia(String(post.user_id), String(post.job_id), String(post.clip_filename));
     return "published";
   } catch (err) {
+    if (isMetaProvider && mediaUrl) await removePublishingMedia(String(post.user_id), String(post.job_id), String(post.clip_filename));
     const { category, message } = categorizeError(err);
     await transitionPost(postId, ["publishing"], {
       status: "failed",

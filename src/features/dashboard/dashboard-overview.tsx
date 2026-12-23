@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createBrowserClient } from "@supabase/ssr";
-import { Activity, Clock, Database, Scissors, Loader2, Video, TrendingUp, BarChart3, AlertTriangle } from "lucide-react";
+import { Clock, Scissors, Loader2, Video, TrendingUp, BarChart3, AlertTriangle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -151,7 +151,7 @@ export function DashboardOverview() {
   const telemetryCards = [
     { label: "Total Ingested Video Projects", value: analyticsMetrics.totalProjects, icon: Video, delta: "Lifetime" },
     { label: "AI Generated Highlights", value: analyticsMetrics.totalClips, icon: Scissors, delta: "Compiled" },
-    { label: "Mean Virality Probability Index", value: `${analyticsMetrics.avgViralScore}%`, icon: TrendingUp, delta: "Platform Avg" },
+    { label: "Average heuristic clip score", value: analyticsMetrics.avgViralScore === 0 ? "—" : analyticsMetrics.avgViralScore, icon: TrendingUp, delta: "Per clip" },
     { label: "Active Pipeline Tier", value: profile?.plan || "Free", icon: BarChart3, delta: "Subscription" },
   ];
 
@@ -234,13 +234,13 @@ export function DashboardOverview() {
 
             <div>
               <div className="mb-2 flex justify-between text-xs font-mono text-neutral-400">
-                <span>Distributed Frame/Storage Limits</span>
-                <span>Calculated on Demand</span>
+                <span>Storage limit</span>
+                <span>{profile ? `${profile.plan} plan` : "Unavailable"}</span>
               </div>
-              <Progress value={Math.min(100, (analyticsMetrics.totalProjects * 4.5))} className="h-2 bg-neutral-900" />
+              <Progress value={0} className="h-2 bg-neutral-900" />
             </div>
 
-            <div className="grid grid-cols-3 gap-3 text-xs text-neutral-400 pt-2 border-t border-neutral-900">
+            <div className="grid grid-cols-2 gap-3 text-xs text-neutral-400 pt-2 border-t border-neutral-900">
               <div className="rounded-lg border border-neutral-900 bg-neutral-950/80 p-3 flex flex-col items-center gap-1.5 text-center">
                 <Clock className="h-4 w-4 text-amber-400" />
                 <span className="font-semibold font-mono text-white">{activeJobs.length} Processing</span>
@@ -248,10 +248,6 @@ export function DashboardOverview() {
               <div className="rounded-lg border border-neutral-900 bg-neutral-950/80 p-3 flex flex-col items-center gap-1.5 text-center">
                 <Scissors className="h-4 w-4 text-emerald-400" />
                 <span className="font-semibold font-mono text-white">{analyticsMetrics.totalClips} Extracted</span>
-              </div>
-              <div className="rounded-lg border border-neutral-900 bg-neutral-950/80 p-3 flex flex-col items-center gap-1.5 text-center">
-                <Database className="h-4 w-4 text-indigo-400" />
-                <span className="font-semibold font-mono text-white">{analyticsMetrics.totalProjects * 2} Nodes</span>
               </div>
             </div>
           </CardContent>
@@ -295,17 +291,23 @@ export function DashboardOverview() {
             <CardTitle className="text-base font-semibold text-neutral-200">System Pipeline Operational Logs</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3">
-            {[
-              "Distributed multi-channel worker clusters registered on infrastructure network bus",
-              "Faster-Whisper inference model pipelines reporting successful local initialization runs",
-              "Stripe webhooks telemetry microservice synced processing limits cleanly across user states",
-              "Direct cross-origin CORS gateway validation completed checks for incoming media uploads"
-            ].map((log, index) => (
-              <div key={index} className="flex items-start gap-3 rounded-lg border border-neutral-900 bg-neutral-950/50 p-3 text-xs text-neutral-400 font-mono">
-                <Activity className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                <span>{log}</span>
-              </div>
-            ))}
+            <div className="text-center py-8 text-neutral-500 text-sm">
+              System activity logs are not available from the frontend. Real-time job status appears in the Active Job Pipeline card above once jobs are submitted.
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-neutral-950/40 border-neutral-800 backdrop-blur-sm">
+          <CardHeader>
+            <CardTitle className="text-base font-semibold text-neutral-200">Metric definitions</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3">
+            <div className="text-xs text-neutral-400 leading-relaxed">
+              <p><strong>Projects and clips</strong> are counted from your own Supabase rows.</p>
+              <p><strong>Usage minutes</strong> comes from your profile quota ledger.</p>
+              <p><strong>Storage limits</strong> are plan-dependent and are not exposed as per-user counts from this page.</p>
+              <p>No figures on this page are estimated or fabricated.</p>
+            </div>
           </CardContent>
         </Card>
       </section>

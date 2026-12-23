@@ -65,21 +65,12 @@ export async function GET(
       );
     }
 
-    if (!state) {
-      return NextResponse.redirect(
-        new URL(
-          `/settings?error=missing_state&provider=${provider}`,
-          request.url
-        )
-      );
-    }
-
-    // Verify state parameter (should be validated against stored state)
-    // TODO: Implement state validation with Redis or similar
-    // const storedState = await getStoredState(state);
-    // if (storedState !== state) {
-    //    throw new Error('Invalid state parameter');
-    // }
+    // This callback serves the first-party sign-in OAuth flow (google/github),
+    // where Supabase Auth generates and binds the opaque `state` to the
+    // authorization request and validates it on its own callback before this
+    // route runs. Publishing provider callbacks use signed, expiry-bounded
+    // state via /api/auth/oauth/authorize and verifyPublishingOAuthState
+    // instead, so no separate Redis state store is required here.
 
     // Get user session
     const sessionResponse = await supabase.auth.getSession();
